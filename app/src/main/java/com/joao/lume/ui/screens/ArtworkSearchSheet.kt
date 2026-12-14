@@ -91,8 +91,6 @@ fun ArtworkSearchScreen(
     onPickFromGallery: () -> Unit,
     onArtworkConfirmed: (savedFilePath: String) -> Unit
 ) {
-    BackHandler(onBack = onClose)
-
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val accent = LocalDynamicPalette.current.accent

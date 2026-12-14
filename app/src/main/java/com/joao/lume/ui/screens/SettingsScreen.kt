@@ -2,7 +2,6 @@ package com.joao.lume.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,17 +29,23 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,55 +72,69 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.joao.lume.BuildConfig
 import com.joao.lume.data.backup.BackupOptions
 import com.joao.lume.data.settings.AccentPreset
 import com.joao.lume.data.settings.ExternalOpenBehavior
-import com.joao.lume.data.settings.HeadsetConnectAction
 import com.joao.lume.data.settings.HeadsetDisconnectAction
 import com.joao.lume.data.settings.LibraryLayout
 import com.joao.lume.data.settings.LumeSettings
-import com.joao.lume.data.settings.MediaButtonAction
 import com.joao.lume.data.settings.MiniPlayerStyle
 import com.joao.lume.data.settings.NowPlayingStyle
+import com.joao.lume.data.settings.SecureTokenStore
+import com.joao.lume.data.settings.SpectrumStyle
 import com.joao.lume.data.settings.StorageManagerHelper
 import com.joao.lume.data.settings.StorageUsageSnapshot
 import com.joao.lume.data.settings.ThemeMode
 import com.joao.lume.data.youtube.YouTubeMusicEnvironmentStatus
 import com.joao.lume.domain.model.SortOption
+import com.joao.lume.playback.AudioSpectrumEngine
 import com.joao.lume.spotify.SpotifyConnectionStatus
+import com.joao.lume.spotify.SpotifyOAuthPkce
+import com.joao.lume.ui.LibrarySection
+import com.joao.lume.ui.ServiceCredentialStatus
+import com.joao.lume.ui.components.LumeSpectrum
+import com.joao.lume.ui.components.LumeWordmark
 import com.joao.lume.ui.components.formatDurationMs
-import com.joao.lume.ui.theme.LocalDynamicPalette
-import com.joao.lume.ui.theme.LumePalette
+import com.joao.lume.ui.theme.LocalLumeColors
 
 enum class SettingsCategory(
     val title: String,
     val subtitle: String,
     val icon: ImageVector
 ) {
-    APPEARANCE("Aparência e personalização", "Tema, cor de destaque, vidro, layout e capas", Icons.Rounded.Palette),
-    PLAYBACK("Reprodução", "Crossfade, gapless, normalização, sleep timer e fones", Icons.Rounded.PlayCircle),
-    LIBRARY("Biblioteca", "Pastas, filtros, duplicadas, ordenação e metadados", Icons.Rounded.Folder),
-    SERVICES("Serviços e integrações", "Spotify, YouTube Music, Google Imagens e local", Icons.Rounded.Hub),
+    APPEARANCE("Aparência e personalização", "Tema, acento, vidro, mini-player, Now Playing e layout", Icons.Rounded.Palette),
+    SPECTRUM("Spectrum e visualização", "Modo visual, intensidade, altura e telas de exibição", Icons.Rounded.GraphicEq),
+    PLAYBACK("Reprodução e áudio", "Autoplay, crossfade, normalização, sleep timer e fones", Icons.Rounded.PlayCircle),
+    LIBRARY("Biblioteca", "Pastas, filtros, duplicadas, aba inicial e ordenação", Icons.Rounded.Folder),
+    SERVICES("Serviços e APIs", "Spotify OAuth, YouTube Data API v3, Google Imagens e testes", Icons.Rounded.Hub),
     STORAGE("Armazenamento e cache", "Espaço usado, cache de capas e arquivos temporários", Icons.Rounded.Storage),
-    PRIVACY("Privacidade e segurança", "Permissões, histórico, pesquisas e criptografia", Icons.Rounded.Security),
+    PRIVACY("Privacidade e segurança", "Keystore AES-GCM, histórico, pesquisas e permissões", Icons.Rounded.Security),
     BACKUP("Backup e restauração", "Exportar e importar playlists, capas e preferências", Icons.Rounded.Backup),
-    ABOUT("Sobre o Lume", "Versão, créditos, licenças, privacidade e suporte", Icons.Rounded.Info)
+    ABOUT("Sobre o Lume", "Versão 3.1, licenças, privacidade e suporte", Icons.Rounded.Info)
 }
 
 @Composable
 fun SettingsScreen(
     settings: LumeSettings,
+    activeCategory: SettingsCategory?,
     storageUsage: StorageUsageSnapshot,
     spotifyStatus: SpotifyConnectionStatus,
     youtubeStatus: YouTubeMusicEnvironmentStatus,
+    credentialStatus: ServiceCredentialStatus,
+    apiTestResults: Map<String, String>,
+    isTestingApi: Boolean,
     sleepTimerRemainingMs: Long?,
     isKeystoreBacked: Boolean,
     hasAudioPermission: Boolean,
     hasGoogleCseConfigured: Boolean,
-    onClose: () -> Unit,
+    onSelectCategory: (SettingsCategory?) -> Unit,
+    onNavigateBack: () -> Unit,
     onUpdateSettings: ((LumeSettings) -> LumeSettings) -> Unit,
+    onResetSettingsToDefaults: () -> Unit,
     onRefreshStorage: () -> Unit,
     onClearImageCache: () -> Unit,
     onClearTempCache: () -> Unit,
@@ -131,6 +150,10 @@ fun SettingsScreen(
     onDisconnectSpotify: () -> Unit,
     onOpenYouTubeMusicApp: () -> Unit,
     onSaveEncryptedSecret: (key: String, value: String) -> Unit,
+    onRemoveEncryptedSecret: (key: String, label: String) -> Unit,
+    onTestSpotifyConfig: () -> Unit,
+    onTestYouTubeApiKey: () -> Unit,
+    onTestGoogleCse: () -> Unit,
     onClearHistory: () -> Unit,
     onClearRecentSearches: () -> Unit,
     onResetPrivacy: () -> Unit,
@@ -138,16 +161,6 @@ fun SettingsScreen(
     onExportBackup: (BackupOptions) -> Unit,
     onImportBackup: () -> Unit
 ) {
-    var activeCategory by remember { mutableStateOf<SettingsCategory?>(null) }
-
-    BackHandler {
-        if (activeCategory != null) {
-            activeCategory = null
-        } else {
-            onClose()
-        }
-    }
-
     LaunchedEffect(activeCategory) {
         if (activeCategory == SettingsCategory.STORAGE) {
             onRefreshStorage()
@@ -156,12 +169,13 @@ fun SettingsScreen(
 
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val accent = LocalDynamicPalette.current.accent
+    val colors = LocalLumeColors.current
+    var confirmResetAll by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(colors.background)
             .padding(top = topInset)
     ) {
         Row(
@@ -170,27 +184,28 @@ fun SettingsScreen(
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = {
-                    if (activeCategory != null) activeCategory = null else onClose()
-                }
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Voltar")
+            IconButton(onClick = onNavigateBack, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Voltar",
+                    tint = colors.textPrimary
+                )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = activeCategory?.title ?: "Configurações",
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary
                 )
                 Text(
-                    text = activeCategory?.subtitle ?: "Central de personalização e controle do Lume 3.0",
+                    text = activeCategory?.subtitle ?: "Personalização e controle do Lume 3.1",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.textSecondary
                 )
             }
         }
 
-        HorizontalDivider(color = LumePalette.Hairline)
+        HorizontalDivider(color = colors.divider)
 
         if (activeCategory == null) {
             LazyColumn(
@@ -209,9 +224,9 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .border(1.dp, LumePalette.Hairline, RoundedCornerShape(18.dp))
-                                .clickable { activeCategory = category }
+                                .background(colors.surface)
+                                .border(1.dp, colors.divider, RoundedCornerShape(18.dp))
+                                .clickable { onSelectCategory(category) }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -219,26 +234,41 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(accent.copy(alpha = 0.16f)),
+                                    .background(colors.accent.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(category.icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                                Icon(category.icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
                             }
                             Spacer(Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(category.title, style = MaterialTheme.typography.titleMedium)
+                                Text(category.title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                                 Text(
                                     category.subtitle,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = colors.textSecondary
                                 )
                             }
                             Icon(
                                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = colors.textMuted
                             )
                         }
+                    }
+                }
+
+                item(key = "reset_defaults_row") {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = { confirmResetAll = true },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = colors.warning, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Restaurar padrões do Lume", color = colors.warning)
                     }
                 }
             }
@@ -253,14 +283,16 @@ fun SettingsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                when (activeCategory!!) {
+                when (activeCategory) {
                     SettingsCategory.APPEARANCE -> item {
-                        AppearanceSettingsSection(settings = settings, accent = accent, onUpdate = onUpdateSettings)
+                        AppearanceSettingsSection(settings = settings, onUpdate = onUpdateSettings)
+                    }
+                    SettingsCategory.SPECTRUM -> item {
+                        SpectrumSettingsSection(settings = settings, onUpdate = onUpdateSettings)
                     }
                     SettingsCategory.PLAYBACK -> item {
                         PlaybackSettingsSection(
                             settings = settings,
-                            accent = accent,
                             sleepTimerRemainingMs = sleepTimerRemainingMs,
                             onUpdate = onUpdateSettings,
                             onScheduleSleepTimer = onScheduleSleepTimer,
@@ -271,7 +303,6 @@ fun SettingsScreen(
                     SettingsCategory.LIBRARY -> item {
                         LibrarySettingsSection(
                             settings = settings,
-                            accent = accent,
                             onUpdate = onUpdateSettings,
                             onRefreshLibrary = onRefreshLibrary,
                             onRestoreHiddenTracks = onRestoreHiddenTracks,
@@ -281,9 +312,11 @@ fun SettingsScreen(
                     SettingsCategory.SERVICES -> item {
                         ServicesSettingsSection(
                             settings = settings,
-                            accent = accent,
                             spotifyStatus = spotifyStatus,
                             youtubeStatus = youtubeStatus,
+                            credentialStatus = credentialStatus,
+                            apiTestResults = apiTestResults,
+                            isTestingApi = isTestingApi,
                             hasAudioPermission = hasAudioPermission,
                             hasGoogleCseConfigured = hasGoogleCseConfigured,
                             onUpdate = onUpdateSettings,
@@ -293,13 +326,16 @@ fun SettingsScreen(
                             onDisconnectSpotify = onDisconnectSpotify,
                             onOpenYouTubeMusicApp = onOpenYouTubeMusicApp,
                             onSaveSecret = onSaveEncryptedSecret,
+                            onRemoveSecret = onRemoveEncryptedSecret,
+                            onTestSpotify = onTestSpotifyConfig,
+                            onTestYouTube = onTestYouTubeApiKey,
+                            onTestGoogleCse = onTestGoogleCse,
                             onOpenSystemSettings = onOpenAppSystemSettings
                         )
                     }
                     SettingsCategory.STORAGE -> item {
                         StorageSettingsSection(
                             storageUsage = storageUsage,
-                            accent = accent,
                             onClearImageCache = onClearImageCache,
                             onClearTempCache = onClearTempCache,
                             onClearCustomCovers = onClearCustomCovers
@@ -308,7 +344,6 @@ fun SettingsScreen(
                     SettingsCategory.PRIVACY -> item {
                         PrivacySettingsSection(
                             settings = settings,
-                            accent = accent,
                             isKeystoreBacked = isKeystoreBacked,
                             onUpdate = onUpdateSettings,
                             onClearHistory = onClearHistory,
@@ -319,33 +354,119 @@ fun SettingsScreen(
                     }
                     SettingsCategory.BACKUP -> item {
                         BackupSettingsSection(
-                            accent = accent,
                             onExportBackup = onExportBackup,
                             onImportBackup = onImportBackup
                         )
                     }
                     SettingsCategory.ABOUT -> item {
-                        AboutSettingsSection(accent = accent)
+                        AboutSettingsSection()
                     }
                 }
             }
         }
+    }
+
+    if (confirmResetAll) {
+        AlertDialog(
+            onDismissRequest = { confirmResetAll = false },
+            title = { Text("Restaurar configurações padrão?") },
+            text = { Text("Restaura tema AMOLED, acento Âmbar, estilos do player, Spectrum e preferências de biblioteca para o padrão 3.1. Suas músicas, playlists, favoritos e credenciais não serão apagados.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmResetAll = false
+                    onResetSettingsToDefaults()
+                }) { Text("Restaurar", color = colors.warning) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetAll = false }) { Text("Cancelar") }
+            }
+        )
     }
 }
 
 @Composable
 private fun AppearanceSettingsSection(
     settings: LumeSettings,
-    accent: Color,
     onUpdate: ((LumeSettings) -> LumeSettings) -> Unit
 ) {
+    val colors = LocalLumeColors.current
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Real-time Live Preview card reflecting every change immediately
+        SettingsCard("Prévia em tempo real") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.background)
+                    .border(1.dp, colors.divider, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LumeWordmark(showPlayerLabel = true, iconSize = 15.dp)
+                    Text(
+                        text = "${settings.miniPlayerStyle.label.substringBefore(" (")} • ${(settings.glassOpacity * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textSecondary
+                    )
+                }
+                if (settings.isSpectrumActive) {
+                    LumeSpectrum(
+                        isPlaying = true,
+                        allowRealAudioCapture = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(
+                            RoundedCornerShape(
+                                when (settings.miniPlayerStyle) {
+                                    MiniPlayerStyle.FLOATING_GLASS -> 16.dp
+                                    MiniPlayerStyle.COMPACT -> 12.dp
+                                    MiniPlayerStyle.DOCKED_BAR -> 6.dp
+                                }
+                            )
+                        )
+                        .background(colors.glassTint.copy(alpha = settings.glassOpacity))
+                        .border(1.dp, colors.divider, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Prévia do Mini-player", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                        Text(
+                            "Now Playing: ${settings.nowPlayingStyle.label.substringBefore(" (")} • ${settings.libraryLayout.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+
         SettingsCard("Tema do aplicativo") {
             ThemeMode.entries.forEach { mode ->
                 SettingsChoiceRow(
                     title = mode.label,
                     selected = settings.themeMode == mode,
-                    accent = accent,
+                    accent = colors.accent,
                     onClick = { onUpdate { it.copy(themeMode = mode) } }
                 )
             }
@@ -362,63 +483,194 @@ private fun AppearanceSettingsSection(
             }
         }
 
-        SettingsCard("Estilo do mini player") {
+        SettingsCard("Estilo do mini-player") {
             MiniPlayerStyle.entries.forEach { style ->
                 SettingsChoiceRow(
                     title = style.label,
+                    subtitle = style.description,
                     selected = settings.miniPlayerStyle == style,
-                    accent = accent,
+                    accent = colors.accent,
                     onClick = { onUpdate { it.copy(miniPlayerStyle = style) } }
                 )
             }
         }
 
-        SettingsCard("Tela de reprodução e biblioteca") {
+        SettingsCard("Tela de reprodução (Now Playing)") {
             NowPlayingStyle.entries.forEach { style ->
                 SettingsChoiceRow(
-                    title = "Player: ${style.label}",
+                    title = style.label,
+                    subtitle = style.description,
                     selected = settings.nowPlayingStyle == style,
-                    accent = accent,
+                    accent = colors.accent,
                     onClick = { onUpdate { it.copy(nowPlayingStyle = style) } }
                 )
             }
-            HorizontalDivider(color = LumePalette.Hairline, modifier = Modifier.padding(vertical = 4.dp))
+        }
+
+        SettingsCard("Layout da biblioteca") {
             LibraryLayout.entries.forEach { layout ->
                 SettingsChoiceRow(
-                    title = "Layout da biblioteca: ${layout.label}",
+                    title = layout.label,
                     selected = settings.libraryLayout == layout,
-                    accent = accent,
+                    accent = colors.accent,
                     onClick = { onUpdate { it.copy(libraryLayout = layout) } }
                 )
             }
         }
 
-        SettingsCard("Interface e efeitos visuais") {
+        SettingsCard("Efeitos, movimento e tátil") {
             SettingsSwitchRow(
                 title = "Animações da interface",
-                subtitle = "Transições fluidas, fundo dinâmico e microinterações",
+                subtitle = "Transições, iluminação ambiente e microinterações",
                 checked = settings.animationsEnabled,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(animationsEnabled = v) } }
             )
             SettingsSwitchRow(
-                title = "Exibição de capas",
-                subtitle = "Desative para modo ultraleve sem miniaturas",
+                title = "Feedback tátil (vibração)",
+                subtitle = "Pulso sutil ao trocar abas, favoritar e acionar controles",
+                checked = settings.hapticsEnabled,
+                accent = colors.accent,
+                onCheckedChange = { v -> onUpdate { it.copy(hapticsEnabled = v) } }
+            )
+            SettingsSwitchRow(
+                title = "Exibir capas de álbuns",
+                subtitle = "Desative para modo ultraleve com placeholder Lume",
                 checked = settings.showArtwork,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(showArtwork = v) } }
             )
             Column {
                 Text(
-                    "Opacidade dos elementos de vidro (${(settings.glassOpacity * 100).toInt()}%)",
-                    style = MaterialTheme.typography.titleSmall
+                    "Opacidade do vidro flutuante (${(settings.glassOpacity * 100).toInt()}%)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = if (settings.glassOpacity >= 0.96f) "Modo sólido (menor uso de GPU)" else "Translúcido com blur contextual",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
                 )
                 Slider(
                     value = settings.glassOpacity,
                     onValueChange = { v -> onUpdate { it.copy(glassOpacity = v) } },
                     valueRange = 0.45f..1.0f,
-                    colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+                    colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpectrumSettingsSection(
+    settings: LumeSettings,
+    onUpdate: ((LumeSettings) -> LumeSettings) -> Unit
+) {
+    val colors = LocalLumeColors.current
+    val signalSource by AudioSpectrumEngine.signalSource.collectAsStateWithLifecycle()
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsCard("Prévia e estado do sinal") {
+            Text(
+                text = "Fonte atual: ${signalSource.label}",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.accent
+            )
+            Text(
+                text = "Durante áudio local Media3 usa Visualizer quando permitido pelo aparelho; caso contrário ou em fontes externas usa modo estimado sem capturar áudio de outros apps.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.background)
+                    .border(1.dp, colors.divider, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                if (settings.isSpectrumActive) {
+                    LumeSpectrum(
+                        isPlaying = true,
+                        allowRealAudioCapture = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Text(
+                        text = "Spectrum desativado",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+            }
+        }
+
+        SettingsCard("Estilo e sensibilidade") {
+            SettingsSwitchRow(
+                title = "Ativar Spectrum global",
+                subtitle = "Exibe a visualização nas telas escolhidas abaixo",
+                checked = settings.spectrumEnabled,
+                accent = colors.accent,
+                onCheckedChange = { v -> onUpdate { it.copy(spectrumEnabled = v) } }
+            )
+            HorizontalDivider(color = colors.divider)
+            SpectrumStyle.entries.forEach { style ->
+                SettingsChoiceRow(
+                    title = style.label,
+                    selected = settings.spectrumStyle == style,
+                    accent = colors.accent,
+                    onClick = {
+                        onUpdate {
+                            it.copy(
+                                spectrumStyle = style,
+                                spectrumEnabled = style != SpectrumStyle.OFF
+                            )
+                        }
+                    }
+                )
+            }
+            HorizontalDivider(color = colors.divider)
+            Column {
+                Text("Intensidade (${(settings.spectrumIntensity * 100).toInt()}%)", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                Slider(
+                    value = settings.spectrumIntensity,
+                    onValueChange = { v -> onUpdate { it.copy(spectrumIntensity = v) } },
+                    valueRange = 0.30f..1.0f,
+                    colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
+                )
+            }
+            Column {
+                Text("Altura (${settings.spectrumHeightDp} dp)", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                Slider(
+                    value = settings.spectrumHeightDp.toFloat(),
+                    onValueChange = { v -> onUpdate { it.copy(spectrumHeightDp = v.toInt()) } },
+                    valueRange = 18f..48f,
+                    steps = 5,
+                    colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
+                )
+            }
+        }
+
+        SettingsCard("Onde exibir o Spectrum") {
+            SettingsSwitchRow("Início (Home)", "Faixa atmosférica discreta no topo", settings.spectrumShowInHome, colors.accent) { v ->
+                onUpdate { it.copy(spectrumShowInHome = v) }
+            }
+            SettingsSwitchRow("Biblioteca", "Acima dos filtros de biblioteca", settings.spectrumShowInLibrary, colors.accent) { v ->
+                onUpdate { it.copy(spectrumShowInLibrary = v) }
+            }
+            SettingsSwitchRow("Busca", "No cabeçalho da tela de busca", settings.spectrumShowInSearch, colors.accent) { v ->
+                onUpdate { it.copy(spectrumShowInSearch = v) }
+            }
+            SettingsSwitchRow("Spotify", "Na aba de integração Spotify", settings.spectrumShowInSpotify, colors.accent) { v ->
+                onUpdate { it.copy(spectrumShowInSpotify = v) }
+            }
+            SettingsSwitchRow("YouTube Music", "Na aba de integração YouTube Music", settings.spectrumShowInYouTubeMusic, colors.accent) { v ->
+                onUpdate { it.copy(spectrumShowInYouTubeMusic = v) }
+            }
+            SettingsSwitchRow("Tocando agora (Now Playing)", "Entre metadados e scrubber", settings.spectrumShowInNowPlaying, colors.accent) { v ->
+                onUpdate { it.copy(spectrumShowInNowPlaying = v) }
             }
         }
     }
@@ -427,93 +679,88 @@ private fun AppearanceSettingsSection(
 @Composable
 private fun PlaybackSettingsSection(
     settings: LumeSettings,
-    accent: Color,
     sleepTimerRemainingMs: Long?,
     onUpdate: ((LumeSettings) -> LumeSettings) -> Unit,
     onScheduleSleepTimer: (Int) -> Unit,
     onCancelSleepTimer: () -> Unit,
     onOpenSystemNotifications: () -> Unit
 ) {
+    val colors = LocalLumeColors.current
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsCard("Comportamento de reprodução") {
+        SettingsCard("Motor local (Media3 / ExoPlayer)") {
             SettingsSwitchRow(
-                title = "Reprodução automática",
-                subtitle = "Avança automaticamente para a próxima faixa da fila",
+                title = "Reprodução automática da fila",
+                subtitle = "Avança automaticamente para a próxima faixa local ao terminar",
                 checked = settings.autoPlay,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(autoPlay = v) } }
             )
             SettingsSwitchRow(
-                title = "Retomar reprodução anterior",
-                subtitle = "Restaura a última faixa e posição ao reabrir o Lume",
+                title = "Retomar última sessão",
+                subtitle = "Restaura a última música e posição ao reabrir o aplicativo",
                 checked = settings.resumeLastPlayback,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(resumeLastPlayback = v) } }
             )
             SettingsSwitchRow(
-                title = "Reprodução sem interrupções (Gapless)",
-                subtitle = "Transição contínua entre faixas locais consecutivas",
-                checked = settings.gaplessPlayback,
-                accent = accent,
-                onCheckedChange = { v -> onUpdate { it.copy(gaplessPlayback = v) } }
-            )
-            SettingsSwitchRow(
                 title = "Normalização de volume (Local)",
-                subtitle = "Usa LoudnessEnhancer apenas em músicas locais; nunca aplicado a serviços externos",
+                subtitle = "Aplica LoudnessEnhancer (+3,5 dB) apenas em músicas locais",
                 checked = settings.volumeNormalization,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(volumeNormalization = v) } }
             )
             SettingsSwitchRow(
                 title = "Reprodução em segundo plano",
-                subtitle = "Mantém o serviço de mídia ativo ao sair do app",
+                subtitle = "Mantém o MediaSessionService tocando ao sair do Lume",
                 checked = settings.backgroundPlayback,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(backgroundPlayback = v) } }
             )
             SettingsSwitchRow(
                 title = "Live Updates (Android 16+)",
-                subtitle = "Exibe progresso em tempo real na Now Bar / barra de status",
+                subtitle = "Progresso promovido na Now Bar / barra de status em API 36+",
                 checked = settings.liveUpdatesEnabled,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(liveUpdatesEnabled = v) } }
             )
         }
 
         SettingsCard("Crossfade (músicas locais)") {
             Text(
-                text = if (settings.crossfadeDurationSec == 0) "Desativado" else "${settings.crossfadeDurationSec} segundos",
+                text = if (settings.crossfadeDurationSec == 0) "Desativado (Gapless ativo)" else "${settings.crossfadeDurationSec} segundos",
                 style = MaterialTheme.typography.titleSmall,
-                color = accent
+                color = colors.accent
             )
             Slider(
                 value = settings.crossfadeDurationSec.toFloat(),
                 onValueChange = { v -> onUpdate { it.copy(crossfadeDurationSec = v.toInt()) } },
                 valueRange = 0f..12f,
                 steps = 11,
-                colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+                colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
             )
             Text(
-                text = "Transição suave de volume entre faixas locais. Não é aplicado a transmissões externas.",
+                text = "Transição de volume entre faixas locais. Em 0s o ExoPlayer mantém reprodução contínua (gapless).",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.textSecondary
             )
         }
 
-        SettingsCard("Temporizador de desligamento (Sleep Timer)") {
+        SettingsCard("Temporizador (Sleep Timer)") {
             if (sleepTimerRemainingMs != null) {
                 Text(
                     text = "Ativo • pausa em ${formatDurationMs(sleepTimerRemainingMs)}",
                     style = MaterialTheme.typography.titleSmall,
-                    color = LumePalette.Positive
+                    color = colors.success
                 )
                 OutlinedButton(onClick = onCancelSleepTimer, modifier = Modifier.fillMaxWidth()) {
                     Text("Cancelar temporizador")
                 }
             } else {
                 Text(
-                    text = "Duração padrão: ${settings.defaultSleepTimerMinutes} min",
-                    style = MaterialTheme.typography.titleSmall
+                    text = "Duração padrão do atalho no Now Playing: ${settings.defaultSleepTimerMinutes} min",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -535,35 +782,17 @@ private fun PlaybackSettingsSection(
             }
         }
 
-        SettingsCard("Fones de ouvido e botões de mídia") {
-            HeadsetConnectAction.entries.forEach { action ->
-                SettingsChoiceRow(
-                    title = "Ao conectar fones: ${action.label}",
-                    selected = settings.onHeadsetConnect == action,
-                    accent = accent,
-                    onClick = { onUpdate { it.copy(onHeadsetConnect = action) } }
-                )
-            }
-            HorizontalDivider(color = LumePalette.Hairline, modifier = Modifier.padding(vertical = 4.dp))
+        SettingsCard("Fones de ouvido e notificações") {
             HeadsetDisconnectAction.entries.forEach { action ->
                 SettingsChoiceRow(
                     title = "Ao desconectar fones: ${action.label}",
                     selected = settings.onHeadsetDisconnect == action,
-                    accent = accent,
+                    accent = colors.accent,
                     onClick = { onUpdate { it.copy(onHeadsetDisconnect = action) } }
                 )
             }
-            HorizontalDivider(color = LumePalette.Hairline, modifier = Modifier.padding(vertical = 4.dp))
-            MediaButtonAction.entries.forEach { action ->
-                SettingsChoiceRow(
-                    title = "Botão de mídia: ${action.label}",
-                    selected = settings.mediaButtonAction == action,
-                    accent = accent,
-                    onClick = { onUpdate { it.copy(mediaButtonAction = action) } }
-                )
-            }
             OutlinedButton(onClick = onOpenSystemNotifications, modifier = Modifier.fillMaxWidth()) {
-                Text("Configurar notificações no sistema")
+                Text("Gerenciar notificações no Android")
             }
         }
     }
@@ -572,12 +801,12 @@ private fun PlaybackSettingsSection(
 @Composable
 private fun LibrarySettingsSection(
     settings: LumeSettings,
-    accent: Color,
     onUpdate: ((LumeSettings) -> LumeSettings) -> Unit,
     onRefreshLibrary: () -> Unit,
     onRestoreHiddenTracks: () -> Unit,
     onRestoreAllMetadata: () -> Unit
 ) {
+    val colors = LocalLumeColors.current
     var folderInput by remember { mutableStateOf("") }
     var ignoreInput by remember { mutableStateOf("") }
     var confirmRestoreAll by remember { mutableStateOf(false) }
@@ -586,29 +815,30 @@ private fun LibrarySettingsSection(
         SettingsCard("Atualização e filtros") {
             SettingsSwitchRow(
                 title = "Atualização automática",
-                subtitle = "Detecta novas músicas adicionadas ao aparelho automaticamente",
+                subtitle = "Detecta novas músicas adicionadas ao aparelho",
                 checked = settings.autoRefreshLibrary,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(autoRefreshLibrary = v) } }
             )
             SettingsSwitchRow(
                 title = "Mostrar arquivos ocultos",
                 subtitle = "Inclui pastas e arquivos iniciados com ponto (.)",
                 checked = settings.showHiddenFiles,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(showHiddenFiles = v) }; onRefreshLibrary() }
             )
             SettingsSwitchRow(
                 title = "Mostrar músicas duplicadas",
                 subtitle = "Desative para ocultar faixas com mesmo título, artista e duração",
                 checked = settings.showDuplicateTracks,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(showDuplicateTracks = v) } }
             )
             Column {
                 Text(
                     "Ignorar arquivos menores que ${settings.minTrackDurationSec} segundos",
-                    style = MaterialTheme.typography.titleSmall
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textPrimary
                 )
                 Slider(
                     value = settings.minTrackDurationSec.toFloat(),
@@ -616,15 +846,35 @@ private fun LibrarySettingsSection(
                     onValueChangeFinished = onRefreshLibrary,
                     valueRange = 5f..60f,
                     steps = 10,
-                    colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
+                    colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
                 )
             }
             Button(
                 onClick = onRefreshLibrary,
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = LumePalette.DefaultOnAccent),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Atualizar biblioteca agora")
+            }
+        }
+
+        SettingsCard("Aba inicial da Biblioteca e ordenação") {
+            LibrarySection.entries.forEach { sec ->
+                SettingsChoiceRow(
+                    title = "Abrir em: ${sec.label}",
+                    selected = settings.defaultLibrarySectionName == sec.name,
+                    accent = colors.accent,
+                    onClick = { onUpdate { it.copy(defaultLibrarySectionName = sec.name) } }
+                )
+            }
+            HorizontalDivider(color = colors.divider, modifier = Modifier.padding(vertical = 4.dp))
+            SortOption.entries.forEach { option ->
+                SettingsChoiceRow(
+                    title = "Ordenar por: ${option.label}",
+                    selected = settings.defaultSortOption == option,
+                    accent = colors.accent,
+                    onClick = { onUpdate { it.copy(defaultSortOptionName = option.name) } }
+                )
             }
         }
 
@@ -632,7 +882,7 @@ private fun LibrarySettingsSection(
             Text(
                 text = if (settings.monitoredFolders.isEmpty()) "Monitorando todas as pastas de áudio" else "Monitoradas: ${settings.monitoredFolders.joinToString()}",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.textSecondary
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -660,12 +910,12 @@ private fun LibrarySettingsSection(
                 }) { Text("Monitorar todas novamente") }
             }
 
-            HorizontalDivider(color = LumePalette.Hairline)
+            HorizontalDivider(color = colors.divider)
 
             Text(
                 text = "Ignoradas: ${settings.ignoredFolders.joinToString().ifBlank { "Nenhuma" }}",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.textSecondary
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -688,26 +938,15 @@ private fun LibrarySettingsSection(
             }
         }
 
-        SettingsCard("Ordenação padrão") {
-            SortOption.entries.forEach { option ->
-                SettingsChoiceRow(
-                    title = option.label,
-                    selected = settings.defaultSortOption == option,
-                    accent = accent,
-                    onClick = { onUpdate { it.copy(defaultSortOptionName = option.name) } }
-                )
-            }
-        }
-
-        SettingsCard("Metadados e capas") {
+        SettingsCard("Metadados e faixas ocultas") {
             OutlinedButton(onClick = onRestoreHiddenTracks, modifier = Modifier.fillMaxWidth()) {
-                Text("Reexibir músicas ocultas da biblioteca")
+                Text("Reexibir músicas ocultas")
             }
             OutlinedButton(
                 onClick = { confirmRestoreAll = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Restaurar todas as informações originais", color = LumePalette.Warning)
+                Text("Restaurar todos os metadados originais", color = colors.warning)
             }
         }
     }
@@ -716,12 +955,12 @@ private fun LibrarySettingsSection(
         AlertDialog(
             onDismissRequest = { confirmRestoreAll = false },
             title = { Text("Restaurar informações originais?") },
-            text = { Text("Isso remove todas as edições de metadados e capas personalizadas do banco do Lume, voltando aos dados originais dos arquivos.") },
+            text = { Text("Remove todas as edições de metadados e capas personalizadas do banco do Lume, voltando aos dados dos arquivos.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRestoreAll = false
                     onRestoreAllMetadata()
-                }) { Text("Restaurar", color = LumePalette.Danger) }
+                }) { Text("Restaurar", color = colors.error) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmRestoreAll = false }) { Text("Cancelar") }
@@ -733,9 +972,11 @@ private fun LibrarySettingsSection(
 @Composable
 private fun ServicesSettingsSection(
     settings: LumeSettings,
-    accent: Color,
     spotifyStatus: SpotifyConnectionStatus,
     youtubeStatus: YouTubeMusicEnvironmentStatus,
+    credentialStatus: ServiceCredentialStatus,
+    apiTestResults: Map<String, String>,
+    isTestingApi: Boolean,
     hasAudioPermission: Boolean,
     hasGoogleCseConfigured: Boolean,
     onUpdate: ((LumeSettings) -> LumeSettings) -> Unit,
@@ -745,154 +986,304 @@ private fun ServicesSettingsSection(
     onDisconnectSpotify: () -> Unit,
     onOpenYouTubeMusicApp: () -> Unit,
     onSaveSecret: (String, String) -> Unit,
+    onRemoveSecret: (String, String) -> Unit,
+    onTestSpotify: () -> Unit,
+    onTestYouTube: () -> Unit,
+    onTestGoogleCse: () -> Unit,
     onOpenSystemSettings: () -> Unit
 ) {
+    val colors = LocalLumeColors.current
     var spotifyClientId by remember { mutableStateOf("") }
+    var showSpotifyKey by remember { mutableStateOf(false) }
+
     var youtubeApiKey by remember { mutableStateOf("") }
+    var showYoutubeKey by remember { mutableStateOf(false) }
+
     var googleApiKey by remember { mutableStateOf("") }
+    var showGoogleKey by remember { mutableStateOf(false) }
     var googleCx by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsCard("Spotify") {
-            Text(spotifyStatus.statusHeadline, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(spotifyStatus.statusDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // 1. SPOTIFY
+        SettingsCard("Spotify (OAuth 2.0 PKCE + Web API)") {
+            CredentialStatusBadge(
+                configured = credentialStatus.hasSpotifyClientId,
+                detail = if (spotifyStatus.isOAuthAuthenticated) "Client ID salvo • OAuth conectado"
+                else if (credentialStatus.hasSpotifyClientId) "Client ID salvo • Pronto para conectar"
+                else "Client ID pendente"
+            )
             Text(
-                text = "App instalado: ${if (spotifyStatus.isSpotifyAppInstalled) "Sim" else "Não"} • Client ID: ${if (spotifyStatus.isClientIdConfigured) "Configurado" else "Pendente"}",
-                style = MaterialTheme.typography.labelMedium,
-                color = accent
+                text = "Como obter: crie um app em developer.spotify.com/dashboard, adicione o Redirect URI exato `${SpotifyOAuthPkce.REDIRECT_URI}` e cole o Client ID abaixo.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
             )
             OutlinedTextField(
                 value = spotifyClientId,
                 onValueChange = { spotifyClientId = it },
-                label = { Text("Spotify Client ID (criptografado)") },
-                visualTransformation = PasswordVisualTransformation(),
+                label = { Text(if (credentialStatus.hasSpotifyClientId) "Substituir Spotify Client ID" else "Spotify Client ID") },
+                visualTransformation = if (showSpotifyKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showSpotifyKey = !showSpotifyKey }) {
+                        Icon(
+                            if (showSpotifyKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = "Mostrar ou ocultar"
+                        )
+                    }
+                },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         if (spotifyClientId.isNotBlank()) {
-                            onSaveSecret(com.joao.lume.data.settings.SecureTokenStore.KEY_SPOTIFY_CLIENT_ID, spotifyClientId)
+                            onSaveSecret(SecureTokenStore.KEY_SPOTIFY_CLIENT_ID, spotifyClientId)
                             spotifyClientId = ""
                         } else {
                             onConnectSpotify()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = LumePalette.DefaultOnAccent),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
                     modifier = Modifier.weight(1f)
-                ) { Text(if (spotifyClientId.isNotBlank()) "Salvar" else "Conectar") }
-                OutlinedButton(onClick = onReconnectSpotify, modifier = Modifier.weight(1f)) { Text("Reconectar") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpenSpotifyApp, modifier = Modifier.weight(1f)) { Text("Abrir Spotify") }
-                OutlinedButton(onClick = onDisconnectSpotify, modifier = Modifier.weight(1f)) {
-                    Text("Desconectar", color = LumePalette.Danger)
+                ) {
+                    Text(if (spotifyClientId.isNotBlank()) "Salvar Client ID" else "Conectar OAuth")
+                }
+                OutlinedButton(onClick = onTestSpotify, modifier = Modifier.weight(1f)) {
+                    Text("Validar")
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onReconnectSpotify, modifier = Modifier.weight(1f)) { Text("Renovar") }
+                OutlinedButton(onClick = onOpenSpotifyApp, modifier = Modifier.weight(1f)) { Text("Abrir app") }
+            }
+            if (credentialStatus.hasSpotifyClientId || spotifyStatus.isOAuthAuthenticated) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (spotifyStatus.isOAuthAuthenticated) {
+                        OutlinedButton(onClick = onDisconnectSpotify, modifier = Modifier.weight(1f)) {
+                            Text("Sair OAuth", color = colors.error)
+                        }
+                    }
+                    if (credentialStatus.hasSpotifyClientId) {
+                        OutlinedButton(
+                            onClick = { onRemoveSecret(SecureTokenStore.KEY_SPOTIFY_CLIENT_ID, "Spotify Client ID") },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Remover ID", color = colors.error)
+                        }
+                    }
+                }
+            }
+            apiTestResults["spotify"]?.let { DiagnosticFeedbackBox(it) }
         }
 
-        SettingsCard("YouTube Music") {
+        // 2. YOUTUBE DATA API V3
+        SettingsCard("YouTube Music (Data API v3 + App Links)") {
+            CredentialStatusBadge(
+                configured = credentialStatus.hasYouTubeApiKey,
+                detail = if (credentialStatus.hasYouTubeApiKey) "API Key salva • Listagem de playlists ativa"
+                else "Opcional • Necessária para listar faixas de playlists"
+            )
             Text(
-                text = "App instalado: ${if (youtubeStatus.isAppInstalled) "Sim" else "Não"} • Data API v3: ${if (youtubeStatus.isDataApiConfigured) "Configurada" else "Opcional"}",
-                style = MaterialTheme.typography.labelMedium,
-                color = accent
+                text = "Como obter: no Google Cloud Console ative 'YouTube Data API v3', crie uma Chave de API (API Key) e cole abaixo. A reprodução das faixas abre no app oficial do YouTube Music.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
             )
             ExternalOpenBehavior.entries.forEach { behavior ->
                 SettingsChoiceRow(
                     title = "Abertura: ${behavior.label}",
                     selected = settings.youtubeOpenBehavior == behavior,
-                    accent = accent,
+                    accent = colors.accent,
                     onClick = { onUpdate { it.copy(youtubeOpenBehavior = behavior) } }
                 )
             }
             OutlinedTextField(
                 value = youtubeApiKey,
                 onValueChange = { youtubeApiKey = it },
-                label = { Text("YouTube Data API v3 Key (opcional)") },
-                visualTransformation = PasswordVisualTransformation(),
+                label = { Text(if (credentialStatus.hasYouTubeApiKey) "Substituir YouTube Data API v3 Key" else "YouTube Data API v3 Key") },
+                visualTransformation = if (showYoutubeKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showYoutubeKey = !showYoutubeKey }) {
+                        Icon(
+                            if (showYoutubeKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = "Mostrar ou ocultar"
+                        )
+                    }
+                },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         if (youtubeApiKey.isNotBlank()) {
-                            onSaveSecret(com.joao.lume.data.settings.SecureTokenStore.KEY_YOUTUBE_API_KEY, youtubeApiKey)
+                            onSaveSecret(SecureTokenStore.KEY_YOUTUBE_API_KEY, youtubeApiKey)
                             youtubeApiKey = ""
                         }
                     },
                     enabled = youtubeApiKey.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = LumePalette.DefaultOnAccent),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
                     modifier = Modifier.weight(1f)
                 ) { Text("Salvar chave") }
-                OutlinedButton(onClick = onOpenYouTubeMusicApp, modifier = Modifier.weight(1f)) { Text("Abrir YouTube Music") }
+                OutlinedButton(
+                    onClick = onTestYouTube,
+                    enabled = !isTestingApi,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (isTestingApi) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = colors.accent)
+                    } else {
+                        Text("Testar chave")
+                    }
+                }
             }
-            Text(
-                text = "Limitações oficiais: o YouTube Music não disponibiliza reprodução interna para terceiros. O Lume usa App Links, Intents e APIs oficiais sem contornar anúncios ou DRM.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpenYouTubeMusicApp, modifier = Modifier.weight(1f)) { Text("Abrir YT Music") }
+                if (credentialStatus.hasYouTubeApiKey) {
+                    OutlinedButton(
+                        onClick = { onRemoveSecret(SecureTokenStore.KEY_YOUTUBE_API_KEY, "YouTube API Key") },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Remover chave", color = colors.error) }
+                }
+            }
+            apiTestResults["youtube"]?.let { DiagnosticFeedbackBox(it) }
         }
 
-        SettingsCard("Google Imagens (Programmable Search Engine)") {
+        // 3. GOOGLE PROGRAMMABLE SEARCH (CSE)
+        SettingsCard("Google Imagens (Programmable Search / CSE)") {
+            CredentialStatusBadge(
+                configured = hasGoogleCseConfigured,
+                detail = if (hasGoogleCseConfigured) "API Key + CX configurados"
+                else "Opcional • iTunes e Cover Art Archive já funcionam sem chave"
+            )
             Text(
-                text = if (hasGoogleCseConfigured) "Google CSE configurado e ativo" else "Opcional: configure API Key + Search Engine ID (CX) para incluir resultados do Google Imagens no buscador de capas.",
+                text = "Como obter: crie um mecanismo em programmablesearchengine.google.com com 'Pesquisa de imagens' ativada para pegar o ID (cx), e ative 'Custom Search API' no Google Cloud para a API Key (cota gratuita de 100 consultas/dia).",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.textSecondary
             )
             OutlinedTextField(
                 value = googleApiKey,
                 onValueChange = { googleApiKey = it },
-                label = { Text("Google CSE API Key") },
-                visualTransformation = PasswordVisualTransformation(),
+                label = { Text(if (credentialStatus.hasGoogleCseApiKey) "Substituir Google CSE API Key" else "Google CSE API Key") },
+                visualTransformation = if (showGoogleKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showGoogleKey = !showGoogleKey }) {
+                        Icon(
+                            if (showGoogleKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = "Mostrar ou ocultar"
+                        )
+                    }
+                },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = googleCx,
                 onValueChange = { googleCx = it },
-                label = { Text("Search Engine ID (cx)") },
+                label = { Text(if (credentialStatus.hasGoogleCseCx) "Substituir Search Engine ID (cx)" else "Search Engine ID (cx)") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
-            Button(
-                onClick = {
-                    if (googleApiKey.isNotBlank()) {
-                        onSaveSecret(com.joao.lume.data.settings.SecureTokenStore.KEY_GOOGLE_CSE_API_KEY, googleApiKey)
-                        googleApiKey = ""
-                    }
-                    if (googleCx.isNotBlank()) {
-                        onSaveSecret(com.joao.lume.data.settings.SecureTokenStore.KEY_GOOGLE_CSE_CX, googleCx)
-                        googleCx = ""
-                    }
-                },
-                enabled = googleApiKey.isNotBlank() || googleCx.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = LumePalette.DefaultOnAccent),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Salvar credenciais Google CSE") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (googleApiKey.isNotBlank()) {
+                            onSaveSecret(SecureTokenStore.KEY_GOOGLE_CSE_API_KEY, googleApiKey)
+                            googleApiKey = ""
+                        }
+                        if (googleCx.isNotBlank()) {
+                            onSaveSecret(SecureTokenStore.KEY_GOOGLE_CSE_CX, googleCx)
+                            googleCx = ""
+                        }
+                    },
+                    enabled = googleApiKey.isNotBlank() || googleCx.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                    modifier = Modifier.weight(1f)
+                ) { Text("Salvar CSE") }
+                OutlinedButton(
+                    onClick = onTestGoogleCse,
+                    enabled = !isTestingApi,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Testar CSE") }
+            }
+            if (credentialStatus.hasGoogleCseApiKey || credentialStatus.hasGoogleCseCx) {
+                OutlinedButton(
+                    onClick = {
+                        onRemoveSecret(SecureTokenStore.KEY_GOOGLE_CSE_API_KEY, "Google CSE Key")
+                        onRemoveSecret(SecureTokenStore.KEY_GOOGLE_CSE_CX, "Google CSE CX")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Remover credenciais Google CSE", color = colors.error) }
+            }
+            apiTestResults["google_cse"]?.let { DiagnosticFeedbackBox(it) }
         }
 
         SettingsCard("Biblioteca local") {
             Text(
-                text = "Permissão de leitura de áudio: ${if (hasAudioPermission) "Concedida" else "Pendente"}",
-                style = MaterialTheme.typography.bodyMedium
+                text = "Permissão de áudio local: ${if (hasAudioPermission) "Concedida" else "Pendente"}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textPrimary
             )
             OutlinedButton(onClick = onOpenSystemSettings, modifier = Modifier.fillMaxWidth()) {
-                Text("Gerenciar permissões de arquivos no Android")
+                Text("Gerenciar permissões no Android")
             }
         }
     }
 }
 
 @Composable
+private fun CredentialStatusBadge(configured: Boolean, detail: String) {
+    val colors = LocalLumeColors.current
+    val tint = if (configured) colors.success else colors.warning
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.12f))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(tint)
+        )
+        Text(detail, style = MaterialTheme.typography.labelMedium, color = tint)
+    }
+}
+
+@Composable
+private fun DiagnosticFeedbackBox(message: String) {
+    val colors = LocalLumeColors.current
+    val isOk = message.startsWith("OK")
+    val tint = if (isOk) colors.success else colors.warning
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        color = tint,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.10f))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    )
+}
+
+@Composable
 private fun StorageSettingsSection(
     storageUsage: StorageUsageSnapshot,
-    accent: Color,
     onClearImageCache: () -> Unit,
     onClearTempCache: () -> Unit,
     onClearCustomCovers: () -> Unit
 ) {
+    val colors = LocalLumeColors.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingsCard("Uso de espaço do Lume") {
             StorageStatRow("Espaço total do aplicativo", StorageManagerHelper.formatBytes(storageUsage.totalAppBytes))
@@ -902,19 +1293,19 @@ private fun StorageSettingsSection(
             StorageStatRow("Backups de segurança de tags (${storageUsage.tagBackupsCount})", StorageManagerHelper.formatBytes(storageUsage.tagBackupsBytes))
             StorageStatRow("Arquivos temporários", StorageManagerHelper.formatBytes(storageUsage.tempFilesBytes))
             StorageStatRow("Banco de dados local", StorageManagerHelper.formatBytes(storageUsage.databaseBytes))
-            HorizontalDivider(color = LumePalette.Hairline)
-            StorageStatRow("Espaço livre no aparelho", StorageManagerHelper.formatBytes(storageUsage.availableDeviceBytes), highlight = accent)
+            HorizontalDivider(color = colors.divider)
+            StorageStatRow("Espaço livre no aparelho", StorageManagerHelper.formatBytes(storageUsage.availableDeviceBytes), highlight = colors.accent)
         }
 
         SettingsCard("Limpeza segura") {
             Text(
-                text = "Seus arquivos musicais originais NUNCA são apagados ao limpar caches ou capas temporárias.",
+                text = "Seus arquivos musicais originais NUNCA são apagados ao limpar caches.",
                 style = MaterialTheme.typography.bodySmall,
-                color = LumePalette.Positive
+                color = colors.success
             )
             Button(
                 onClick = onClearImageCache,
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = LumePalette.DefaultOnAccent),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -925,7 +1316,7 @@ private fun StorageSettingsSection(
                 Text("Limpar cache temporário")
             }
             OutlinedButton(onClick = onClearCustomCovers, modifier = Modifier.fillMaxWidth()) {
-                Text("Limpar capas personalizadas em cache", color = LumePalette.Warning)
+                Text("Limpar capas personalizadas em cache", color = colors.warning)
             }
         }
     }
@@ -934,7 +1325,6 @@ private fun StorageSettingsSection(
 @Composable
 private fun PrivacySettingsSection(
     settings: LumeSettings,
-    accent: Color,
     isKeystoreBacked: Boolean,
     onUpdate: ((LumeSettings) -> LumeSettings) -> Unit,
     onClearHistory: () -> Unit,
@@ -942,16 +1332,17 @@ private fun PrivacySettingsSection(
     onResetPrivacy: () -> Unit,
     onOpenSystemSettings: () -> Unit
 ) {
+    val colors = LocalLumeColors.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingsCard("Segurança de credenciais") {
             Text(
                 text = if (isKeystoreBacked) {
-                    "Android Keystore (AES-256-GCM) ativo: tokens e chaves de API nunca são gravados em texto puro."
+                    "Android Keystore (AES-256-GCM) ativo: tokens e chaves nunca são gravados em texto puro."
                 } else {
-                    "Armazenamento seguro inicializado."
+                    "Armazenamento criptografado inicializado."
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = LumePalette.Positive
+                color = colors.success
             )
         }
 
@@ -960,14 +1351,14 @@ private fun PrivacySettingsSection(
                 title = "Salvar histórico de reprodução",
                 subtitle = "Usado para 'Recentes' e 'Mais tocadas'",
                 checked = settings.savePlaybackHistory,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(savePlaybackHistory = v) } }
             )
             SettingsSwitchRow(
                 title = "Salvar pesquisas recentes",
                 subtitle = "Exibe sugestões locais na aba Busca",
                 checked = settings.saveRecentSearches,
-                accent = accent,
+                accent = colors.accent,
                 onCheckedChange = { v -> onUpdate { it.copy(saveRecentSearches = v) } }
             )
             OutlinedButton(onClick = onClearHistory, modifier = Modifier.fillMaxWidth()) {
@@ -981,11 +1372,11 @@ private fun PrivacySettingsSection(
             }
         }
 
-        SettingsCard("Permissões e transparência") {
+        SettingsCard("Permissões") {
             Text(
-                text = "Dados usados pelas integrações: buscas de capa enviam apenas o termo pesquisado (título/artista/álbum) às APIs públicas configuradas. O Lume não coleta telemetria nem envia sua biblioteca local a terceiros.",
+                text = "O Lume não envia sua biblioteca local nem telemetria a servidores próprios.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.textSecondary
             )
             OutlinedButton(onClick = onOpenSystemSettings, modifier = Modifier.fillMaxWidth()) {
                 Text("Gerenciar permissões no Android")
@@ -996,10 +1387,10 @@ private fun PrivacySettingsSection(
 
 @Composable
 private fun BackupSettingsSection(
-    accent: Color,
     onExportBackup: (BackupOptions) -> Unit,
     onImportBackup: () -> Unit
 ) {
+    val colors = LocalLumeColors.current
     var includePlaylists by remember { mutableStateOf(true) }
     var includeFavorites by remember { mutableStateOf(true) }
     var includeHistory by remember { mutableStateOf(false) }
@@ -1009,14 +1400,14 @@ private fun BackupSettingsSection(
     var includeYtLinks by remember { mutableStateOf(true) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsCard("Conteúdo do backup (formato lume_backup_v2.json)") {
+        SettingsCard("Conteúdo do backup (lume_backup_v3.json)") {
             BackupCheckbox("Playlists locais", includePlaylists) { includePlaylists = it }
             BackupCheckbox("Favoritos", includeFavorites) { includeFavorites = it }
             BackupCheckbox("Histórico de reprodução (opcional)", includeHistory) { includeHistory = it }
             BackupCheckbox("Metadados personalizados", includeMetadata) { includeMetadata = it }
             BackupCheckbox("Capas personalizadas", includeCovers) { includeCovers = it }
             BackupCheckbox("Links do YouTube Music", includeYtLinks) { includeYtLinks = it }
-            BackupCheckbox("Preferências e configurações", includeSettings) { includeSettings = it }
+            BackupCheckbox("Preferências e personalização", includeSettings) { includeSettings = it }
 
             Spacer(Modifier.height(6.dp))
             Button(
@@ -1033,7 +1424,7 @@ private fun BackupSettingsSection(
                         )
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = LumePalette.DefaultOnAccent),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Exportar backup (.json)")
@@ -1046,19 +1437,22 @@ private fun BackupSettingsSection(
 }
 
 @Composable
-private fun AboutSettingsSection(accent: Color) {
+private fun AboutSettingsSection() {
     val context = LocalContext.current
+    val colors = LocalLumeColors.current
     var modalTitle by remember { mutableStateOf<String?>(null) }
     var modalBody by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingsCard("Lume Player") {
-            StorageStatRow("Versão do aplicativo", BuildConfig.VERSION_NAME, highlight = accent)
-            StorageStatRow("Número da versão (build)", BuildConfig.VERSION_CODE.toString())
+            LumeWordmark(showPlayerLabel = true, iconSize = 20.dp)
+            Spacer(Modifier.height(4.dp))
+            StorageStatRow("Versão do aplicativo", BuildConfig.VERSION_NAME, highlight = colors.accent)
+            StorageStatRow("Build", BuildConfig.VERSION_CODE.toString())
             Text(
-                text = "Desenvolvido em Kotlin + Jetpack Compose + Media3. Rápido, offline-first, personalizável e transparente.",
+                text = "Kotlin + Jetpack Compose + Media3. Offline-first, personalizável e transparente sobre capacidades reais de cada serviço.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.textSecondary
             )
         }
 
@@ -1074,27 +1468,19 @@ private fun AboutSettingsSection(accent: Color) {
             OutlinedButton(
                 onClick = {
                     modalTitle = "Política de privacidade"
-                    modalBody = "O Lume processa sua biblioteca local inteiramente no aparelho. Nenhum dado pessoal ou lista de faixas é enviado para servidores próprios. Credenciais opcionais (Spotify, Google CSE, YouTube Data API) são criptografadas com Android Keystore (AES-256-GCM)."
+                    modalBody = "O Lume processa sua biblioteca local inteiramente no aparelho. Credenciais opcionais (Spotify, Google CSE, YouTube Data API) são criptografadas com Android Keystore (AES-256-GCM) e nunca exportadas em backups."
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Política de privacidade") }
 
             OutlinedButton(
                 onClick = {
-                    modalTitle = "Termos de uso"
-                    modalBody = "O Lume é um reprodutor para arquivos de áudio locais e integrador oficial de links/APIs permitidas (Spotify e YouTube Music). O usuário é responsável pelos arquivos locais e chaves de API configuradas."
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Termos de uso") }
-
-            OutlinedButton(
-                onClick = {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/multiseada2/lume-player/releases"))
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/multiseada2/lume-player"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     runCatching { context.startActivity(intent) }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Verificar atualizações") }
+            ) { Text("Repositório no GitHub") }
 
             OutlinedButton(
                 onClick = {
@@ -1107,7 +1493,7 @@ private fun AboutSettingsSection(accent: Color) {
                     runCatching { context.startActivity(Intent.createChooser(intent, "Enviar feedback")) }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Enviar feedback / Relatar problema") }
+            ) { Text("Enviar feedback") }
         }
     }
 
@@ -1128,16 +1514,17 @@ private fun SettingsCard(
     title: String,
     content: @Composable () -> Unit
 ) {
+    val colors = LocalLumeColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, LumePalette.Hairline, RoundedCornerShape(20.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.divider, RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
         content()
     }
 }
@@ -1150,13 +1537,14 @@ private fun SettingsSwitchRow(
     accent: Color,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val colors = LocalLumeColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
         Spacer(Modifier.width(12.dp))
         Switch(
@@ -1172,8 +1560,10 @@ private fun SettingsChoiceRow(
     title: String,
     selected: Boolean,
     accent: Color,
+    subtitle: String? = null,
     onClick: () -> Unit
 ) {
+    val colors = LocalLumeColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1184,46 +1574,68 @@ private fun SettingsChoiceRow(
     ) {
         Box(
             modifier = Modifier
-                .size(16.dp)
+                .size(18.dp)
                 .clip(CircleShape)
                 .background(if (selected) accent else Color.Transparent)
-                .border(2.dp, if (selected) accent else LumePalette.TextTertiary, CircleShape)
+                .border(2.dp, if (selected) accent else colors.textMuted, CircleShape)
         )
         Spacer(Modifier.width(12.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = colors.textPrimary
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun StorageStatRow(label: String, value: String, highlight: Color? = null) {
+private fun StorageStatRow(
+    label: String,
+    value: String,
+    highlight: Color? = null
+) {
+    val colors = LocalLumeColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
         Text(
             value,
             style = MaterialTheme.typography.titleSmall,
-            color = highlight ?: MaterialTheme.colorScheme.onSurface
+            fontWeight = FontWeight.SemiBold,
+            color = highlight ?: colors.textPrimary
         )
     }
 }
 
 @Composable
-private fun BackupCheckbox(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun BackupCheckbox(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = LocalLumeColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) },
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Spacer(Modifier.width(4.dp))
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
     }
 }

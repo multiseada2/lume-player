@@ -1,6 +1,5 @@
 package com.joao.lume.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
@@ -33,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.joao.lume.data.settings.NowPlayingStyle
 import com.joao.lume.domain.model.PlaybackState
 import com.joao.lume.domain.model.RepeatMode
 import com.joao.lume.domain.model.Track
@@ -80,11 +81,15 @@ import com.joao.lume.ui.components.ArtworkThumbnail
 import com.joao.lume.ui.components.DynamicMeshBackground
 import com.joao.lume.ui.components.FavoriteBurstButton
 import com.joao.lume.ui.components.InteractiveScrubberBar
+import com.joao.lume.ui.components.LumeSpectrum
 import com.joao.lume.ui.components.PlayPauseMorphButton
+import com.joao.lume.ui.components.formatDurationMs
 import com.joao.lume.ui.glass.liquidGlass
 import com.joao.lume.ui.theme.LocalDynamicPalette
+import com.joao.lume.ui.theme.LocalHapticsEnabled
+import com.joao.lume.ui.theme.LocalLumeColors
+import com.joao.lume.ui.theme.LocalLumeSettings
 import com.joao.lume.ui.theme.LocalReducedMotion
-import com.joao.lume.ui.theme.LumePalette
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
@@ -92,18 +97,18 @@ import kotlinx.coroutines.launch
 private val PlaybackSpeedSteps = listOf(0.75f, 1.0f, 1.25f, 1.5f)
 
 /**
- * Full-screen "NOW PLAYING" experience for Lume 3.0:
- * - Subtle amber radial halo behind large rounded album artwork
- * - Top bar with chevron-down, "NOW PLAYING / Lume Player", track options & queue trigger
- * - Bold track title, "Artist • Album" + audio quality badge, amber favorite burst button
- * - Thick amber scrubber with isolated 250ms recomposition scope
- * - Liquid Glass floating transport pill with glowing amber Play/Pause
- * - Honest bottom row showing real local Media3 engine, playback speed, and editable queue
+ * Full-screen "NOW PLAYING" experience for Lume 3.1:
+ * - Implements ALL 3 user-selectable [NowPlayingStyle] layouts: IMMERSIVE, MINIMAL, CLASSIC
+ * - Integrates global configurable [LumeSpectrum]
+ * - Sleep Timer quick control using [settings.defaultSleepTimerMinutes]
+ * - Shows verified file format badge ONLY when actual file extension/MIME is known (never fakes HI-RES)
+ * - Uses [LocalLumeColors] (works seamlessly in AMOLED Dark and Warm-Paper Light themes)
  */
 @Composable
 fun NowPlayingScreen(
     playbackState: PlaybackState,
     positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
+    sleepTimerRemainingMs: Long?,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onDismiss: () -> Unit,
@@ -115,6 +120,7 @@ fun NowPlayingScreen(
     onCycleRepeat: () -> Unit,
     onToggleFavorite: (Track) -> Unit,
     onSetPlaybackSpeed: (Float) -> Unit,
+    onToggleSleepTimer: () -> Unit,
     onRemoveFromQueue: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onSkipToQueueIndex: (Int) -> Unit,
@@ -128,18 +134,20 @@ fun NowPlayingScreen(
     }
 
     val palette = LocalDynamicPalette.current
+    val colors = LocalLumeColors.current
+    val settings = LocalLumeSettings.current
     val reducedMotion = LocalReducedMotion.current
+    val hapticsEnabled = LocalHapticsEnabled.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val nowPlayingHazeState = rememberHazeState()
+    val npStyle = settings.nowPlayingStyle
 
     var showQueueSheet by remember { mutableStateOf(false) }
     val dragOffsetY = remember { Animatable(0f) }
 
-    BackHandler(onBack = onDismiss)
-
     val coverScale by animateFloatAsState(
-        targetValue = if (playbackState.isPlaying) 1f else 0.94f,
+        targetValue = if (playbackState.isPlaying || npStyle == NowPlayingStyle.MINIMAL) 1f else 0.94f,
         animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = 0.72f,
             stiffness = Spring.StiffnessMediumLow
@@ -147,21 +155,27 @@ fun NowPlayingScreen(
         label = "coverAliveScale"
     )
 
-    val formatBadge = remember(track.mimeType, track.filePath) {
+    // Verified format badge ONLY from real file extension or MIME (never invents HI-RES)
+    val verifiedFormatBadge = remember(track.mimeType, track.filePath) {
         val ext = track.filePath?.substringAfterLast('.', "")?.uppercase().orEmpty()
         when {
             ext == "FLAC" || track.mimeType?.contains("flac", ignoreCase = true) == true -> "FLAC"
             ext == "WAV" -> "WAV"
-            ext == "MP3" -> "MP3"
+            ext == "MP3" || track.mimeType?.contains("mpeg", ignoreCase = true) == true -> "MP3"
             ext == "M4A" || ext == "AAC" -> "AAC"
             ext == "OGG" || ext == "OPUS" -> "OGG"
-            else -> "HQ"
+            else -> null
         }
+    }
+
+    fun performTickHaptic() {
+        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .background(colors.background)
             .graphicsLayer {
                 translationY = dragOffsetY.value.coerceAtLeast(0f)
             }
@@ -189,13 +203,23 @@ fun NowPlayingScreen(
                 )
             }
     ) {
-        DynamicMeshBackground(
-            palette = palette,
-            isPlaying = playbackState.isPlaying,
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(state = nowPlayingHazeState)
-        )
+        // Background reacts directly to NowPlayingStyle + ThemeMode
+        if (npStyle == NowPlayingStyle.IMMERSIVE && colors.isDark) {
+            DynamicMeshBackground(
+                palette = palette,
+                isPlaying = playbackState.isPlaying,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(state = nowPlayingHazeState)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.background)
+                    .hazeSource(state = nowPlayingHazeState)
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -205,17 +229,17 @@ fun NowPlayingScreen(
                 .padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top bar: chevron-down, "NOW PLAYING / Lume Player", more options & queue
+            // Top bar: dismiss, context header, track options
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Minimizar player",
-                        tint = LumePalette.TextPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(30.dp)
                     )
                 }
@@ -229,67 +253,87 @@ fun NowPlayingScreen(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.6.sp,
-                        color = LumePalette.TextSecondary
+                        color = colors.textSecondary
                     )
                     Text(
                         text = "Lume Player",
                         style = MaterialTheme.typography.labelMedium,
-                        color = LumePalette.TextPrimary,
+                        color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                IconButton(onClick = { onTrackOptions(track) }) {
+                IconButton(onClick = { onTrackOptions(track) }, modifier = Modifier.size(48.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.MoreHoriz,
                         contentDescription = "Opções da faixa",
-                        tint = LumePalette.TextPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(24.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.weight(0.55f))
+            Spacer(modifier = Modifier.weight(0.5f))
 
-            // Hero Album Artwork with soft amber radial halo behind it
+            // Cover art adapted by NowPlayingStyle
+            val coverFraction = when (npStyle) {
+                NowPlayingStyle.IMMERSIVE -> 0.86f
+                NowPlayingStyle.MINIMAL -> 0.78f
+                NowPlayingStyle.CLASSIC -> 0.80f
+            }
+            val coverCorner = when (npStyle) {
+                NowPlayingStyle.IMMERSIVE -> 24.dp
+                NowPlayingStyle.MINIMAL -> 16.dp
+                NowPlayingStyle.CLASSIC -> 20.dp
+            }
+
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.96f)
-                        .aspectRatio(1f)
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    palette.accent.copy(alpha = 0.28f),
-                                    palette.ambientPrimary.copy(alpha = 0.14f),
-                                    Color.Transparent
+                if (npStyle == NowPlayingStyle.IMMERSIVE) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.95f)
+                            .aspectRatio(1f)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        colors.accent.copy(alpha = if (colors.isDark) 0.24f else 0.14f),
+                                        palette.ambientPrimary.copy(alpha = if (colors.isDark) 0.12f else 0.05f),
+                                        Color.Transparent
+                                    )
                                 )
                             )
-                        )
-                )
+                    )
+                }
 
                 with(sharedTransitionScope) {
                     ArtworkThumbnail(
                         model = track.effectiveArtworkModel,
                         contentDescription = "Capa de ${track.displayTitle}",
-                        shape = RoundedCornerShape(26.dp),
-                        iconSize = 72.dp,
+                        shape = RoundedCornerShape(coverCorner),
+                        iconSize = 68.dp,
+                        decodeSizePx = 768,
                         modifier = Modifier
-                            .fillMaxWidth(0.86f)
+                            .fillMaxWidth(coverFraction)
                             .aspectRatio(1f)
                             .graphicsLayer {
                                 scaleX = coverScale
                                 scaleY = coverScale
                             }
-                            .shadow(
-                                elevation = 26.dp,
-                                shape = RoundedCornerShape(26.dp),
-                                ambientColor = palette.accent.copy(alpha = 0.45f),
-                                spotColor = Color.Black
+                            .then(
+                                if (npStyle != NowPlayingStyle.MINIMAL) {
+                                    Modifier.shadow(
+                                        elevation = 22.dp,
+                                        shape = RoundedCornerShape(coverCorner),
+                                        ambientColor = colors.accent.copy(alpha = 0.35f),
+                                        spotColor = Color.Black
+                                    )
+                                } else {
+                                    Modifier.border(1.dp, colors.divider, RoundedCornerShape(coverCorner))
+                                }
                             )
                             .sharedElement(
                                 sharedContentState = rememberSharedContentState(key = "artwork_${track.id}"),
@@ -299,9 +343,9 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(0.65f))
+            Spacer(modifier = Modifier.weight(0.55f))
 
-            // Track title, "Artist • Album" + format badge, and amber favorite heart
+            // Track title, artist • album, verified format badge & favorite button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -311,7 +355,7 @@ fun NowPlayingScreen(
                         text = track.displayTitle,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = LumePalette.TextPrimary,
+                        color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -323,23 +367,25 @@ fun NowPlayingScreen(
                         Text(
                             text = "${track.displayArtist} • ${track.displayAlbum}",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = LumePalette.TextSecondary,
+                            color = colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Text(
-                            text = formatBadge,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.6.sp,
-                            color = palette.accent,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(palette.accent.copy(alpha = 0.14f))
-                                .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                        if (verifiedFormatBadge != null) {
+                            Text(
+                                text = verifiedFormatBadge,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.6.sp,
+                                color = colors.accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(colors.accent.copy(alpha = 0.14f))
+                                    .border(1.dp, colors.accent.copy(alpha = 0.32f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
 
@@ -348,106 +394,124 @@ fun NowPlayingScreen(
                 FavoriteBurstButton(
                     isFavorite = track.isFavorite,
                     onToggle = { onToggleFavorite(track) },
-                    accentColor = palette.accent
+                    accentColor = colors.accent,
+                    inactiveColor = colors.textSecondary
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            // Global configurable Spectrum inside Now Playing
+            if (settings.isSpectrumActive && settings.spectrumShowInNowPlaying) {
+                Spacer(modifier = Modifier.height(10.dp))
+                LumeSpectrum(
+                    isPlaying = playbackState.isPlaying,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
-            // Interactive amber scrubber (isolated 250ms recomposition scope)
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Scrubber (isolated 250ms recomposition scope)
             LiveNowPlayingScrubber(
                 positionMsFlow = positionMsFlow,
                 durationMs = playbackState.durationMs,
-                accentColor = palette.accent,
+                accentColor = colors.accent,
                 onSeek = onSeek
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Floating Liquid Glass Transport Control Pill
-            Row(
-                modifier = Modifier
+            // Transport controls adapted by NowPlayingStyle
+            val transportModifier = when (npStyle) {
+                NowPlayingStyle.IMMERSIVE -> Modifier
                     .fillMaxWidth()
                     .liquidGlass(
                         hazeState = nowPlayingHazeState,
                         shape = RoundedCornerShape(999.dp),
                         cornerRadius = 999.dp,
-                        accentTint = palette.accent,
-                        blurRadius = 26.dp,
-                        scrimAlpha = 0.52f
+                        accentTint = colors.accent,
+                        blurRadius = 24.dp,
+                        scrimAlpha = 0.56f
                     )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                NowPlayingStyle.CLASSIC -> Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.divider, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                NowPlayingStyle.MINIMAL -> Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            }
+
+            Row(
+                modifier = transportModifier,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 IconButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleShuffle()
-                    }
+                    onClick = { performTickHaptic(); onToggleShuffle() },
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
                         contentDescription = "Embaralhar",
-                        tint = if (playbackState.shuffleEnabled) palette.accent else LumePalette.TextSecondary,
+                        tint = if (playbackState.shuffleEnabled) colors.accent else colors.textSecondary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
 
                 IconButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSkipPrevious()
-                    },
+                    onClick = { performTickHaptic(); onSkipPrevious() },
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Faixa anterior",
-                        tint = LumePalette.TextPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(32.dp)
                     )
                 }
 
                 Box(
-                    modifier = Modifier
-                        .shadow(
-                            elevation = 18.dp,
-                            shape = CircleShape,
-                            ambientColor = palette.accent,
-                            spotColor = palette.accent
-                        )
+                    modifier = Modifier.then(
+                        if (npStyle == NowPlayingStyle.IMMERSIVE) {
+                            Modifier.shadow(
+                                elevation = 16.dp,
+                                shape = CircleShape,
+                                ambientColor = colors.accent,
+                                spotColor = colors.accent
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                 ) {
                     PlayPauseMorphButton(
                         isPlaying = playbackState.isPlaying,
                         onClick = onTogglePlayPause,
-                        containerColor = palette.accent,
-                        contentColor = palette.onAccent,
-                        size = 66.dp,
-                        iconSize = 34.dp
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent,
+                        size = 64.dp,
+                        iconSize = 32.dp
                     )
                 }
 
                 IconButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSkipNext()
-                    },
+                    onClick = { performTickHaptic(); onSkipNext() },
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Próxima faixa",
-                        tint = LumePalette.TextPrimary,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(32.dp)
                     )
                 }
 
                 IconButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onCycleRepeat()
-                    }
+                    onClick = { performTickHaptic(); onCycleRepeat() },
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = if (playbackState.repeatMode == RepeatMode.ONE) {
@@ -456,15 +520,15 @@ fun NowPlayingScreen(
                             Icons.Rounded.Repeat
                         },
                         contentDescription = "Repetir",
-                        tint = if (playbackState.repeatMode != RepeatMode.OFF) palette.accent else LumePalette.TextSecondary,
+                        tint = if (playbackState.repeatMode != RepeatMode.OFF) colors.accent else colors.textSecondary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Bottom utility row: Real active audio engine + Speed + Queue
+            // Bottom utility row: Engine status + Sleep Timer + Speed + Queue
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -472,92 +536,109 @@ fun NowPlayingScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SpeakerGroup,
                         contentDescription = null,
-                        tint = palette.accent,
+                        tint = colors.accent,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Áudio local • Media3",
+                        text = "Local • Media3",
                         style = MaterialTheme.typography.labelMedium,
-                        color = LumePalette.TextSecondary,
+                        color = colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Quick Sleep Timer button (wired to settings.defaultSleepTimerMinutes)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (sleepTimerRemainingMs != null) colors.accent.copy(alpha = 0.16f) else colors.surface)
+                            .border(1.dp, if (sleepTimerRemainingMs != null) colors.accent.copy(alpha = 0.4f) else colors.divider, RoundedCornerShape(999.dp))
+                            .clickable {
+                                performTickHaptic()
+                                onToggleSleepTimer()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bedtime,
+                            contentDescription = "Temporizador de desligamento",
+                            tint = if (sleepTimerRemainingMs != null) colors.accent else colors.textSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        if (sleepTimerRemainingMs != null) {
+                            Text(
+                                text = formatDurationMs(sleepTimerRemainingMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.accent
+                            )
+                        }
+                    }
+
                     val speedLabel = if (playbackState.playbackSpeed == 1.0f) "1x" else "${playbackState.playbackSpeed}x"
                     Row(
                         modifier = Modifier
-                            .liquidGlass(
-                                hazeState = nowPlayingHazeState,
-                                shape = RoundedCornerShape(999.dp),
-                                cornerRadius = 999.dp,
-                                accentTint = palette.accent,
-                                blurRadius = 20.dp,
-                                scrimAlpha = 0.48f,
-                                rimIntensity = 0.8f
-                            )
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(colors.surface)
+                            .border(1.dp, colors.divider, RoundedCornerShape(999.dp))
                             .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                performTickHaptic()
                                 val idx = PlaybackSpeedSteps.indexOfFirst { it == playbackState.playbackSpeed }
                                 val next = PlaybackSpeedSteps[(idx + 1) % PlaybackSpeedSteps.size]
                                 onSetPlaybackSpeed(next)
                             }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Speed,
-                            contentDescription = "Velocidade de reprodução",
-                            tint = if (playbackState.playbackSpeed != 1.0f) palette.accent else LumePalette.TextSecondary,
-                            modifier = Modifier.size(17.dp)
+                            contentDescription = "Velocidade",
+                            tint = if (playbackState.playbackSpeed != 1.0f) colors.accent else colors.textSecondary,
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = speedLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            color = LumePalette.TextPrimary
+                            color = colors.textPrimary
                         )
                     }
 
                     Row(
                         modifier = Modifier
-                            .liquidGlass(
-                                hazeState = nowPlayingHazeState,
-                                shape = RoundedCornerShape(999.dp),
-                                cornerRadius = 999.dp,
-                                accentTint = palette.accent,
-                                blurRadius = 20.dp,
-                                scrimAlpha = 0.48f,
-                                rimIntensity = 0.8f
-                            )
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(colors.surface)
+                            .border(1.dp, colors.divider, RoundedCornerShape(999.dp))
                             .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                performTickHaptic()
                                 showQueueSheet = true
                             }
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                             contentDescription = "Abrir fila",
-                            tint = LumePalette.TextPrimary,
-                            modifier = Modifier.size(18.dp)
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(17.dp)
                         )
                         Text(
                             text = "Fila (${playbackState.queue.size})",
                             style = MaterialTheme.typography.labelMedium,
-                            color = LumePalette.TextPrimary
+                            color = colors.textPrimary
                         )
                     }
                 }
@@ -586,13 +667,14 @@ private fun EditableQueueSheet(
     onRemoveIndex: (Int) -> Unit,
     onMoveItem: (Int, Int) -> Unit
 ) {
-    val palette = LocalDynamicPalette.current
+    val colors = LocalLumeColors.current
+    val hapticsEnabled = LocalHapticsEnabled.current
     val haptics = LocalHapticFeedback.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = LumePalette.SurfaceLow,
-        contentColor = LumePalette.TextPrimary
+        containerColor = colors.surface,
+        contentColor = colors.textPrimary
     ) {
         Column(
             modifier = Modifier
@@ -602,13 +684,13 @@ private fun EditableQueueSheet(
             Text(
                 text = "Fila de reprodução",
                 style = MaterialTheme.typography.titleLarge,
-                color = LumePalette.TextPrimary,
+                color = colors.textPrimary,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
             )
             Text(
                 text = "Deslize para a esquerda para remover ou use as setas para reordenar.",
                 style = MaterialTheme.typography.bodySmall,
-                color = LumePalette.TextSecondary,
+                color = colors.textSecondary,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
             )
 
@@ -627,7 +709,7 @@ private fun EditableQueueSheet(
                     val dismissState = rememberSwipeToDismissBoxState(
                         confirmValueChange = { value ->
                             if (value == SwipeToDismissBoxValue.EndToStart && playbackState.queue.size > 1) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onRemoveIndex(index)
                                 true
                             } else {
@@ -644,14 +726,14 @@ private fun EditableQueueSheet(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(LumePalette.Danger.copy(alpha = 0.22f))
+                                    .background(colors.error.copy(alpha = 0.20f))
                                     .padding(horizontal = 24.dp),
                                 contentAlignment = Alignment.CenterEnd
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "Remover da fila",
-                                    tint = LumePalette.Danger
+                                    tint = colors.error
                                 )
                             }
                         }
@@ -659,7 +741,7 @@ private fun EditableQueueSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(LumePalette.SurfaceLow)
+                                .background(colors.surface)
                                 .clickable { onSelectIndex(index) }
                                 .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -675,14 +757,14 @@ private fun EditableQueueSheet(
                                 Text(
                                     text = item.displayTitle,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = if (isCurrent) palette.accent else LumePalette.TextPrimary,
+                                    color = if (isCurrent) colors.accent else colors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = item.displayArtist,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = LumePalette.TextSecondary,
+                                    color = colors.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -690,33 +772,33 @@ private fun EditableQueueSheet(
                             IconButton(
                                 onClick = {
                                     if (index > 0) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onMoveItem(index, index - 1)
                                     }
                                 },
                                 enabled = index > 0,
-                                modifier = Modifier.size(38.dp)
+                                modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowUp,
                                     contentDescription = "Subir na fila",
-                                    tint = if (index > 0) LumePalette.TextSecondary else LumePalette.TextTertiary.copy(alpha = 0.3f)
+                                    tint = if (index > 0) colors.textSecondary else colors.textMuted.copy(alpha = 0.35f)
                                 )
                             }
                             IconButton(
                                 onClick = {
                                     if (index < playbackState.queue.lastIndex) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onMoveItem(index, index + 1)
                                     }
                                 },
                                 enabled = index < playbackState.queue.lastIndex,
-                                modifier = Modifier.size(38.dp)
+                                modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = "Descer na fila",
-                                    tint = if (index < playbackState.queue.lastIndex) LumePalette.TextSecondary else LumePalette.TextTertiary.copy(alpha = 0.3f)
+                                    tint = if (index < playbackState.queue.lastIndex) colors.textSecondary else colors.textMuted.copy(alpha = 0.35f)
                                 )
                             }
                         }

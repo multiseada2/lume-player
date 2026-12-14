@@ -2,56 +2,55 @@
 
 <img src="docs/assets/lume-logo.jpg" alt="Lume Player Logo" width="140" style="border-radius: 28px;" />
 
-# Lume Player 3.0
+# Lume Player 3.1
 
-**Reprodutor musical Android offline-first em Kotlin + Jetpack Compose + Media3, com design system AMOLED + Âmbar (`design.md`), estética Fluted Glass + Obsidian Matte, editor real de tags MP3/FLAC, playlists oficiais do YouTube Music e Spotify OAuth 2.0 PKCE.**
+**Reprodutor musical Android offline-first em Kotlin + Jetpack Compose + Media3, com rebrand completo V3.1 (`design.md`), personalização funcional em tempo real (AMOLED + Papel Quente Claro), Spectrum global configurável, navegação Back estável e integrações oficiais transparentes.**
 
-[![Version](https://img.shields.io/badge/version-3.0.0-F4A64A?style=for-the-badge)](https://github.com/multiseada2/lume-player/tree/feat/lume-v3)
+[![Version](https://img.shields.io/badge/version-3.1.0-F3A35B?style=for-the-badge)](https://github.com/multiseada2/lume-player/tree/feat/lume-v3.1)
 [![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 
 <br />
 
-<a href="https://github.com/multiseada2/lume-player/raw/apk-builds/LumePlayer-v3.0.0-debug.apk">
-  <img src="https://img.shields.io/badge/⬇%20Baixar%20APK%20V3.0.0%20(Debug)-F4A64A?style=for-the-badge&logo=android&logoColor=black" alt="Baixar APK V3.0.0" height="40" />
+<a href="https://github.com/multiseada2/lume-player/raw/apk-builds/LumePlayer-v3.1.0-debug.apk">
+  <img src="https://img.shields.io/badge/⬇%20Baixar%20APK%20V3.1.0%20(Debug)-F3A35B?style=for-the-badge&logo=android&logoColor=black" alt="Baixar APK V3.1.0" height="40" />
 </a>
 &nbsp;
-<a href="https://github.com/multiseada2/lume-player/archive/refs/heads/feat/lume-v3.zip">
-  <img src="https://img.shields.io/badge/📦%20Baixar%20Código--Fonte%20(.zip)-131316?style=for-the-badge&logo=github&logoColor=white" alt="Baixar Código-Fonte ZIP" height="40" />
+<a href="https://github.com/multiseada2/lume-player/archive/refs/heads/feat/lume-v3.1.zip">
+  <img src="https://img.shields.io/badge/📦%20Baixar%20Código--Fonte%20(.zip)-151619?style=for-the-badge&logo=github&logoColor=white" alt="Baixar Código-Fonte ZIP" height="40" />
 </a>
 
 <br /><br />
 
-<img src="docs/assets/lume-spectrum.gif" alt="Obsidian Matte Audio Spectrum Pill" width="520" />
+<img src="docs/assets/lume-spectrum.gif" alt="Lume Audio Spectrum" width="520" />
 
 </div>
 
 ---
 
-## ✨ Referências Visuais & Design System
+## ✨ Documentação, Auditoria e Referências Visuais
 
-> **Nota de transparência:** as artes abaixo representam a referência visual oficial ([`design.md`](design.md)) aplicada na V3.0. Para detalhes completos de auditoria técnica, capacidades reais de cada integração e checklist de QA em aparelho físico, consulte [`docs/AUDIT_V3.md`](docs/AUDIT_V3.md), [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md) e [`docs/CHANGELOG_V3.md`](docs/CHANGELOG_V3.md).
-
-<div align="center">
-  <img src="docs/assets/lume-showcase.gif" alt="Lume Player Showcase" width="280" />
-</div>
+> **Nota de transparência:** as artes abaixo são referências visuais do design system ([`design.md`](design.md)), não capturas de tela de aparelho físico. Consulte a auditoria completa de bugs, matriz de personalização, análise do `Yigder/Prism` e checklist de QA em dispositivo real:
+> - [`docs/AUDIT_V3_1.md`](docs/AUDIT_V3_1.md) — Auditoria técnica, correções de navegação/Back e matriz completa de Settings
+> - [`docs/BRAND_QA_V3_1.md`](docs/BRAND_QA_V3_1.md) — Revisão visual anti-slop e sistema vetorial de marca
+> - [`docs/INTEGRATIONS_V3_1.md`](docs/INTEGRATIONS_V3_1.md) — Matriz de provedores, análise do `Yigder/Prism` e guia de credenciais
 
 <br />
 
 | Início AMOLED + Âmbar | Tocando Agora (Halo Âmbar) | YouTube Music (Fluted Glass) | Editor de Metadados (MP3/FLAC) |
 | :---: | :---: | :---: | :---: |
-| <img src="docs/assets/screen-home.jpg" alt="Tela Inicial" width="210" /> | <img src="docs/assets/screen-now-playing.jpg" alt="Tocando Agora" width="210" /> | <img src="docs/assets/screen-ytmusic-fluted.jpg" alt="YouTube Music Fluted Glass" width="210" /> | <img src="docs/assets/screen-editor-settings.jpg" alt="Editor de Metadados" width="210" /> |
+| <img src="docs/assets/screen-home.jpg" alt="Referência Tela Inicial" width="210" /> | <img src="docs/assets/screen-now-playing.jpg" alt="Referência Tocando Agora" width="210" /> | <img src="docs/assets/screen-ytmusic-fluted.jpg" alt="Referência YouTube Music" width="210" /> | <img src="docs/assets/screen-editor-settings.jpg" alt="Referência Editor de Metadados" width="210" /> |
 
 ---
 
-## 🚀 Novidades da V3.0 (`3.0.0`)
+## 🚀 Novidades da V3.1 (`3.1.0`)
 
-- **Ícone oficial do app:** logo triangular de vidro com waveform âmbar convertida em Adaptive Icon (`mipmap-anydpi-v26` + `mipmap-*dpi`) com fundo AMOLED `#050505`.
-- **Redesign completo AMOLED `#050505` + Âmbar `#F4A64A`:** Home com glifo geométrico `LUME PLAYER` + "Ver tudo" + "Favoritas do momento", Mini-player glass com `|<`, `||`, `>|` e barra âmbar isolada, Tab Bar com 5 abas ícone+rótulo, Now Playing com halo radial âmbar e badge de formato real (`FLAC`/`MP3`/`AAC`/`HQ`), Editor de Metadados com capa centralizada e YouTube Music Fluted Glass + Obsidian Matte.
-- **YouTube Music — Playlists reais com paginação:** novo `YouTubeLinkParser` + resolução oficial via **YouTube Data API v3 (`playlistItems`)** preservando ordem original, paginando resultados, filtrando vídeos privados/removidos e delegando reprodução honestamente ao app oficial do YouTube Music.
-- **Spotify — OAuth 2.0 PKCE + Web API:** fluxo oficial `lume://spotify-callback` com `code_verifier`/`code_challenge` S256, tokens criptografados via Android Keystore e busca oficial na Spotify Web API.
-- **Separação Catálogo vs. Reprodução:** contratos explícitos (`MusicCatalogProvider`, `ExternalPlaylistPage`, `PlaybackEngineKind`) sem jamais simular reprodução in-app para serviços externos.
+- **Navegação & Back Stack Corrigidos (`LumeNavigationState`):** `HorizontalPager` permanece sempre montado sob os overlays; voltar de qualquer categoria ou raiz de Configurações nunca fecha o aplicativo e preserva exatamente a aba e posição de scroll.
+- **Personalização 100% Real com Prévia ao Vivo:** `ThemeMode` (AMOLED `#050506` + Claro Papel Quente `#F6F3EE` via `LocalLumeColors`), `AccentPreset`, `MiniPlayerStyle` (3 layouts reais), `NowPlayingStyle` (3 layouts reais), `LibraryLayout` (Lista/Grade), `GlassOpacity` reativo em `LiquidGlass`, `autoPlay`, `hapticsEnabled` e botão **Restaurar padrões**.
+- **Spectrum Global Configurável (`LumeSpectrum` + `AudioSpectrumEngine`):** disponível em Home, Biblioteca, Busca, Spotify, YouTube Music e Now Playing; 4 modos (`Barras`, `Waveform`, `Pontos`, `Desligado`), intensidade, altura e análise real via Media3 `Visualizer` quando permitido (com fallback estimado honesto sem capturar áudio externo).
+- **Serviços e APIs Funcionais:** guias passo a passo inline, mostrar/ocultar chave, status, **Salvar / Testar chave (HTTP real) / Remover** para Spotify OAuth 2.0 PKCE (`lume://spotify-callback`), YouTube Data API v3 (playlists com paginação) e Google CSE.
+- **Rebrand Total & Marca Vetorial:** `ic_lume_brand_mark.xml`, `ic_lume_notification.xml`, `LumeBrandMark`, `LumeWordmark` e `LumeArtworkPlaceholder`; aba YouTube Music unificada ao shell do Lume sem duplicação de mini-player ou barra de espectro; busca unificada com abas separadas por origem.
 
 ---
 

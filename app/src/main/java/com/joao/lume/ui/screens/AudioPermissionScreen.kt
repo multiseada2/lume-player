@@ -43,12 +43,12 @@ fun AudioPermissionScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalDynamicPalette.current
+    val colors = com.joao.lume.ui.theme.LocalLumeColors.current
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(LumePalette.PureBlack)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 28.dp),
@@ -64,21 +64,20 @@ fun AudioPermissionScreen(
                 modifier = Modifier
                     .size(64.dp)
                     .clip(CircleShape)
-                    .background(palette.accent.copy(alpha = 0.14f)),
+                    .background(colors.accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.LibraryMusic,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(30.dp)
+                com.joao.lume.ui.components.LumeBrandMark(
+                    modifier = Modifier.size(34.dp),
+                    accent = colors.accent,
+                    champagne = colors.champagne
                 )
             }
 
             Text(
                 text = "Ouça as músicas guardadas no seu aparelho",
                 style = MaterialTheme.typography.displaySmall,
-                color = LumePalette.TextPrimary
+                color = colors.textPrimary
             )
 
             Text(
@@ -91,13 +90,13 @@ fun AudioPermissionScreen(
                         "O Lume lê diretamente a biblioteca de áudio do seu celular para organizar músicas, álbuns, artistas e capas sem precisar de internet."
                 },
                 style = MaterialTheme.typography.bodyLarge,
-                color = LumePalette.TextSecondary
+                color = colors.textSecondary
             )
 
             Text(
                 text = "Privacidade local: suas músicas ficam apenas no seu aparelho.",
                 style = MaterialTheme.typography.bodySmall,
-                color = LumePalette.TextTertiary
+                color = colors.textMuted
             )
         }
 
@@ -109,8 +108,8 @@ fun AudioPermissionScreen(
                 onClick = if (isPermanentlyDenied) onOpenSettings else onRequestPermission,
                 shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.accent,
-                    contentColor = palette.onAccent
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent
                 ),
                 modifier = Modifier
                     .fillMaxWidth()

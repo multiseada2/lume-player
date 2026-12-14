@@ -10,6 +10,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -59,11 +60,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.joao.lume.data.settings.MiniPlayerStyle
 import com.joao.lume.domain.model.PlaybackState
 import com.joao.lume.ui.glass.liquidGlass
-import com.joao.lume.ui.theme.LocalDynamicPalette
+import com.joao.lume.ui.theme.LocalHapticsEnabled
+import com.joao.lume.ui.theme.LocalLumeColors
+import com.joao.lume.ui.theme.LocalLumeSettings
 import com.joao.lume.ui.theme.LocalReducedMotion
-import com.joao.lume.ui.theme.LumePalette
 import dev.chrisbanes.haze.HazeState
 
 enum class LumeTab(
@@ -79,8 +82,8 @@ enum class LumeTab(
 }
 
 /**
- * Floating Liquid Glass navigation pill with 5 icon+label tabs matching Lume 3.0 design.md.
- * Active tab glows in soft amber; condenses smoothly while scrolling down.
+ * Floating Liquid Glass navigation pill with 5 consistent icon+label tabs.
+ * Reacts live to ThemeMode (Dark AMOLED / Warm-Paper Light), AccentPreset, GlassOpacity, and Haptics.
  */
 @Composable
 fun LumeFloatingTabBar(
@@ -90,8 +93,9 @@ fun LumeFloatingTabBar(
     onTabSelected: (LumeTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalDynamicPalette.current
+    val colors = LocalLumeColors.current
     val reducedMotion = LocalReducedMotion.current
+    val hapticsEnabled = LocalHapticsEnabled.current
     val haptics = LocalHapticFeedback.current
 
     val pillVerticalPadding by animateDpAsState(
@@ -107,8 +111,8 @@ fun LumeFloatingTabBar(
                 hazeState = hazeState,
                 shape = RoundedCornerShape(999.dp),
                 cornerRadius = 999.dp,
-                accentTint = palette.accent,
-                blurRadius = 26.dp,
+                accentTint = colors.accent,
+                blurRadius = 24.dp,
                 scrimAlpha = 0.64f
             )
             .padding(horizontal = 8.dp, vertical = pillVerticalPadding),
@@ -118,7 +122,7 @@ fun LumeFloatingTabBar(
         LumeTab.entries.forEach { tab ->
             val selected = tab == selectedTab
             val iconScale by animateFloatAsState(
-                targetValue = if (selected) 1.08f else 1.0f,
+                targetValue = if (selected) 1.07f else 1.0f,
                 animationSpec = if (reducedMotion) snap() else spring(
                     dampingRatio = 0.62f,
                     stiffness = Spring.StiffnessMedium
@@ -126,13 +130,13 @@ fun LumeFloatingTabBar(
                 label = "tabScale_${tab.name}"
             )
             val tint by animateColorAsState(
-                targetValue = if (selected) palette.accent else LumePalette.TextSecondary,
+                targetValue = if (selected) colors.accent else colors.textSecondary,
                 animationSpec = if (reducedMotion) snap() else tween(180),
                 label = "tabTint_${tab.name}"
             )
             val chipBg by animateColorAsState(
-                targetValue = if (selected) palette.accent.copy(alpha = 0.14f) else Color.Transparent,
-                animationSpec = if (reducedMotion) snap() else tween(200),
+                targetValue = if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent,
+                animationSpec = if (reducedMotion) snap() else tween(180),
                 label = "tabBg_${tab.name}"
             )
 
@@ -146,13 +150,13 @@ fun LumeFloatingTabBar(
                         indication = null,
                         onClickLabel = tab.label,
                         onClick = {
-                            if (!selected) {
+                            if (!selected && hapticsEnabled) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                             onTabSelected(tab)
                         }
                     )
-                    .padding(vertical = if (isCondensed) 6.dp else 7.dp, horizontal = 2.dp),
+                    .padding(vertical = if (isCondensed) 7.dp else 8.dp, horizontal = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -185,7 +189,8 @@ fun LumeFloatingTabBar(
 }
 
 /**
- * Floating Liquid Glass mini-player with prev | play/pause | next controls and thin amber progress bar.
+ * Floating/Docked mini-player implementing ALL 3 user-selectable [MiniPlayerStyle] modes
+ * (FLOATING_GLASS, COMPACT, DOCKED_BAR) with live GlassOpacity & ThemeMode reactivity.
  */
 @Composable
 fun LumeMiniPlayer(
@@ -201,20 +206,42 @@ fun LumeMiniPlayer(
     modifier: Modifier = Modifier
 ) {
     val track = playbackState.currentTrack ?: return
-    val palette = LocalDynamicPalette.current
-    val shape = RoundedCornerShape(22.dp)
+    val colors = LocalLumeColors.current
+    val settings = LocalLumeSettings.current
+    val style = settings.miniPlayerStyle
 
-    Column(
-        modifier = modifier
+    val cornerRadius = when (style) {
+        MiniPlayerStyle.FLOATING_GLASS -> 22.dp
+        MiniPlayerStyle.COMPACT -> 18.dp
+        MiniPlayerStyle.DOCKED_BAR -> 12.dp
+    }
+    val shape = RoundedCornerShape(cornerRadius)
+    val artSize = when (style) {
+        MiniPlayerStyle.FLOATING_GLASS -> 46.dp
+        MiniPlayerStyle.COMPACT -> 38.dp
+        MiniPlayerStyle.DOCKED_BAR -> 42.dp
+    }
+
+    val containerModifier = when (style) {
+        MiniPlayerStyle.DOCKED_BAR -> modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.divider, shape)
+        else -> modifier
             .fillMaxWidth()
             .liquidGlass(
                 hazeState = hazeState,
                 shape = shape,
-                cornerRadius = 22.dp,
-                accentTint = palette.accent,
-                blurRadius = 24.dp,
+                cornerRadius = cornerRadius,
+                accentTint = colors.accent,
+                blurRadius = if (style == MiniPlayerStyle.COMPACT) 18.dp else 24.dp,
                 scrimAlpha = 0.64f
             )
+    }
+
+    Column(
+        modifier = containerModifier
             .pointerInput(Unit) {
                 var accumulatedY = 0f
                 detectVerticalDragGestures(
@@ -233,17 +260,22 @@ fun LumeMiniPlayer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 7.dp),
+                .padding(
+                    start = if (style == MiniPlayerStyle.COMPACT) 8.dp else 10.dp,
+                    end = 6.dp,
+                    top = if (style == MiniPlayerStyle.COMPACT) 6.dp else 8.dp,
+                    bottom = if (style == MiniPlayerStyle.COMPACT) 5.dp else 7.dp
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             with(sharedTransitionScope) {
                 ArtworkThumbnail(
                     model = track.effectiveArtworkModel,
                     contentDescription = "Capa de ${track.displayTitle}",
-                    shape = RoundedCornerShape(13.dp),
-                    iconSize = 20.dp,
+                    shape = RoundedCornerShape(if (style == MiniPlayerStyle.COMPACT) 10.dp else 13.dp),
+                    iconSize = 18.dp,
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(artSize)
                         .sharedElement(
                             sharedContentState = rememberSharedContentState(key = "artwork_${track.id}"),
                             animatedVisibilityScope = animatedVisibilityScope
@@ -257,60 +289,65 @@ fun LumeMiniPlayer(
                 Text(
                     text = track.displayTitle,
                     style = MaterialTheme.typography.titleSmall,
-                    color = LumePalette.TextPrimary,
+                    color = colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = track.displayArtist,
                     style = MaterialTheme.typography.bodySmall,
-                    color = LumePalette.TextSecondary,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            IconButton(
-                onClick = onSkipPrevious,
-                modifier = Modifier.size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = "Faixa anterior",
-                    tint = LumePalette.TextPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
+            if (style != MiniPlayerStyle.COMPACT) {
+                IconButton(
+                    onClick = onSkipPrevious,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Faixa anterior",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
 
             PlayPauseMorphButton(
                 isPlaying = playbackState.isPlaying,
                 onClick = onTogglePlayPause,
-                containerColor = palette.accent,
-                contentColor = palette.onAccent,
-                size = 38.dp,
-                iconSize = 21.dp
+                containerColor = colors.accent,
+                contentColor = colors.onAccent,
+                size = if (style == MiniPlayerStyle.COMPACT) 36.dp else 40.dp,
+                iconSize = if (style == MiniPlayerStyle.COMPACT) 19.dp else 21.dp
             )
 
             IconButton(
                 onClick = onSkipNext,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(40.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Próxima faixa",
-                    tint = LumePalette.TextPrimary,
+                    tint = colors.textPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             }
         }
 
-        // Isolated progress bar scope so 250ms ticker never recomposes the whole mini-player
         MiniPlayerProgressBar(
             positionMsFlow = positionMsFlow,
             durationMs = playbackState.durationMs,
-            accentColor = palette.accent
+            accentColor = colors.accent,
+            trackColor = colors.divider,
+            horizontalPadding = if (style == MiniPlayerStyle.DOCKED_BAR) 0.dp else 14.dp
         )
-        Spacer(modifier = Modifier.height(5.dp))
+        if (style != MiniPlayerStyle.DOCKED_BAR) {
+            Spacer(modifier = Modifier.height(5.dp))
+        }
     }
 }
 
@@ -318,7 +355,9 @@ fun LumeMiniPlayer(
 private fun MiniPlayerProgressBar(
     positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
     durationMs: Long,
-    accentColor: Color
+    accentColor: Color,
+    trackColor: Color,
+    horizontalPadding: androidx.compose.ui.unit.Dp
 ) {
     val currentPos by positionMsFlow.collectAsStateWithLifecycle()
     val progress = if (durationMs > 0L) {
@@ -330,10 +369,10 @@ private fun MiniPlayerProgressBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = horizontalPadding)
             .height(2.5.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.12f))
+            .background(trackColor.copy(alpha = 0.55f))
     ) {
         Box(
             modifier = Modifier

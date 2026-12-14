@@ -1,6 +1,7 @@
 package com.joao.lume.ui
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
@@ -10,6 +11,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -42,8 +45,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.joao.lume.data.repository.LibraryLoadState
+import com.joao.lume.data.settings.LibraryLayout
+import com.joao.lume.data.settings.MiniPlayerStyle
 import com.joao.lume.domain.model.ExternalMusicItem
 import com.joao.lume.domain.model.Track
+import com.joao.lume.domain.model.TrackSource
 import com.joao.lume.ui.components.ExternalItemOptionsBottomSheet
 import com.joao.lume.ui.components.LumeFloatingTabBar
 import com.joao.lume.ui.components.LumeGlassToast
@@ -58,11 +64,11 @@ import com.joao.lume.ui.screens.LibraryScreen
 import com.joao.lume.ui.screens.MetadataEditorScreen
 import com.joao.lume.ui.screens.NowPlayingScreen
 import com.joao.lume.ui.screens.SearchScreen
+import com.joao.lume.ui.screens.SettingsCategory
 import com.joao.lume.ui.screens.SettingsScreen
 import com.joao.lume.ui.screens.SpotifyScreen
 import com.joao.lume.ui.screens.YouTubeMusicScreen
-import com.joao.lume.ui.theme.LocalDynamicPalette
-import com.joao.lume.ui.theme.LumePalette
+import com.joao.lume.ui.theme.LocalLumeColors
 import com.joao.lume.ui.theme.LumeTheme
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -83,6 +89,7 @@ fun LumeAppRoot(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
     LumeTheme(dynamicPalette = dynamicPalette, settings = settings) {
+        val colors = LocalLumeColors.current
         val loadState by viewModel.libraryLoadState.collectAsStateWithLifecycle()
         val libraryError by viewModel.libraryErrorMessage.collectAsStateWithLifecycle()
         val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
@@ -97,7 +104,10 @@ fun LumeAppRoot(
         val librarySection by viewModel.selectedLibrarySection.collectAsStateWithLifecycle()
         val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
         val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+        val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
         val spotifyStatus by viewModel.spotifyStatus.collectAsStateWithLifecycle()
+        val spotifySearchResults by viewModel.spotifySearchResults.collectAsStateWithLifecycle()
+        val isSpotifySearching by viewModel.isSpotifySearching.collectAsStateWithLifecycle()
         val youtubeStatus by viewModel.youtubeStatus.collectAsStateWithLifecycle()
         val youtubeSearchResults by viewModel.youtubeSearchResults.collectAsStateWithLifecycle()
         val youtubeSavedLinks by viewModel.youtubeSavedLinks.collectAsStateWithLifecycle()
@@ -109,9 +119,10 @@ fun LumeAppRoot(
         val auditSummary by viewModel.auditSummary.collectAsStateWithLifecycle()
         val enrichmentState by viewModel.enrichmentState.collectAsStateWithLifecycle()
         val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
-        val isNowPlayingOpen by viewModel.isNowPlayingOpen.collectAsStateWithLifecycle()
-        val isEnrichmentOpen by viewModel.isEnrichmentOpen.collectAsStateWithLifecycle()
-        val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
+        val navState by viewModel.navState.collectAsStateWithLifecycle()
+        val credentialStatus by viewModel.credentialStatus.collectAsStateWithLifecycle()
+        val apiTestResults by viewModel.apiTestResults.collectAsStateWithLifecycle()
+        val isTestingApi by viewModel.isTestingApi.collectAsStateWithLifecycle()
         val editorTracks by viewModel.editorTracks.collectAsStateWithLifecycle()
         val editorPendingCover by viewModel.editorPendingCoverPath.collectAsStateWithLifecycle()
         val editorPendingArtistImg by viewModel.editorPendingArtistImagePath.collectAsStateWithLifecycle()
@@ -128,101 +139,17 @@ fun LumeAppRoot(
             return@LumeTheme
         }
 
-        // Top-most modal full-screen overlays
-        if (artworkSearchSession != null) {
-            val session = artworkSearchSession!!
-            ArtworkSearchScreen(
-                initialQuery = session.initialQuery,
-                suggestions = session.suggestions,
-                forArtist = session.forArtist,
-                searchClient = viewModel.artworkSearchClient,
-                filePrefix = session.filePrefix,
-                onClose = viewModel::closeArtworkSearch,
-                onPickFromGallery = {
-                    viewModel.requestGalleryCoverPicker(
-                        forArtist = session.forArtist,
-                        directApplyTracks = session.directApplyTracks
-                    )
-                },
-                onArtworkConfirmed = viewModel::onArtworkSelectedFromSearch
-            )
-            return@LumeTheme
-        }
-
-        if (editorTracks.isNotEmpty()) {
-            MetadataEditorScreen(
-                tracks = editorTracks,
-                detectedFormat = viewModel.detectAudioFormat(editorTracks.first()),
-                pendingCoverPath = editorPendingCover,
-                pendingArtistImagePath = editorPendingArtistImg,
-                isSaving = isSavingMetadata,
-                onClose = viewModel::closeMetadataEditor,
-                onOpenArtworkSearch = { query, forArtist ->
-                    viewModel.openArtworkSearch(query, forArtist)
-                },
-                onPickCoverFromGallery = { forArtist ->
-                    viewModel.requestGalleryCoverPicker(forArtist)
-                },
-                onSave = viewModel::saveMetadataEdit,
-                onRestoreOriginal = viewModel::restoreOriginalMetadata
-            )
-            return@LumeTheme
-        }
-
-        if (isSettingsOpen) {
-            SettingsScreen(
-                settings = settings,
-                storageUsage = storageUsage,
-                spotifyStatus = spotifyStatus,
-                youtubeStatus = youtubeStatus,
-                sleepTimerRemainingMs = sleepTimerRemainingMs,
-                isKeystoreBacked = viewModel.isKeystoreBacked(),
-                hasAudioPermission = viewModel.hasAudioPermission(),
-                hasGoogleCseConfigured = viewModel.isGoogleCseConfigured(),
-                onClose = viewModel::closeSettings,
-                onUpdateSettings = viewModel::updateSettings,
-                onRefreshStorage = viewModel::refreshStorageUsage,
-                onClearImageCache = viewModel::clearImageCache,
-                onClearTempCache = viewModel::clearTempCache,
-                onClearCustomCovers = viewModel::clearCustomCoversCache,
-                onRefreshLibrary = viewModel::refreshLibrary,
-                onRestoreHiddenTracks = viewModel::restoreHiddenTracks,
-                onRestoreAllMetadata = viewModel::restoreAllMetadata,
-                onScheduleSleepTimer = viewModel::scheduleSleepTimer,
-                onCancelSleepTimer = viewModel::cancelSleepTimer,
-                onOpenSpotifyApp = viewModel::openSpotifyApp,
-                onConnectSpotify = viewModel::requestSpotifyConnect,
-                onReconnectSpotify = viewModel::reconnectSpotify,
-                onDisconnectSpotify = viewModel::disconnectSpotify,
-                onOpenYouTubeMusicApp = viewModel::openYouTubeMusicApp,
-                onSaveEncryptedSecret = viewModel::saveEncryptedSecret,
-                onClearHistory = viewModel::clearPlaybackHistory,
-                onClearRecentSearches = viewModel::clearRecentSearches,
-                onResetPrivacy = viewModel::resetPrivacySettings,
-                onOpenAppSystemSettings = onOpenAppSettings,
-                onExportBackup = viewModel::requestBackupExport,
-                onImportBackup = viewModel::requestBackupImport
-            )
-            return@LumeTheme
-        }
-
-        if (isEnrichmentOpen) {
-            EnrichmentScreen(
-                state = enrichmentState,
-                onClose = viewModel::closeEnrichmentWizard,
-                onStartSearch = viewModel::startEnrichmentSearch,
-                onToggleProposal = viewModel::toggleEnrichmentProposal,
-                onSetAllSelected = viewModel::setAllEnrichmentProposalsSelected,
-                onApplySelected = viewModel::applyEnrichmentProposals,
-                onCancelWork = viewModel::cancelEnrichmentOperation
-            )
-            return@LumeTheme
-        }
-
-        val pagerState = rememberPagerState(initialPage = 0, pageCount = { LumeTab.entries.size })
+        val pagerState = rememberPagerState(
+            initialPage = navState.selectedTabIndex.coerceIn(0, LumeTab.entries.lastIndex),
+            pageCount = { LumeTab.entries.size }
+        )
         val scope = rememberCoroutineScope()
         val hazeState = rememberHazeState()
-        val activePalette = LocalDynamicPalette.current
+
+        // Keep ViewModel selectedTabIndex in sync with user swipes
+        LaunchedEffect(pagerState.currentPage) {
+            viewModel.selectTab(pagerState.currentPage, LumeTab.entries.size)
+        }
 
         var isTabBarCondensed by remember { mutableStateOf(false) }
         var scrollResetNonce by remember { mutableStateOf(0) }
@@ -253,232 +180,389 @@ fun LumeAppRoot(
         val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val hasMiniPlayer = playbackState.currentTrack != null
-        val contentBottomPadding = navBarInset + if (hasMiniPlayer) 168.dp else 98.dp
-        val searchBarBottomPadding = navBarInset + if (hasMiniPlayer) 152.dp else 86.dp
+        val miniPlayerExtra = when (settings.miniPlayerStyle) {
+            MiniPlayerStyle.COMPACT -> 154.dp
+            MiniPlayerStyle.DOCKED_BAR -> 160.dp
+            MiniPlayerStyle.FLOATING_GLASS -> 168.dp
+        }
+        val contentBottomPadding = navBarInset + if (hasMiniPlayer) miniPlayerExtra else 98.dp
+        val searchBarBottomPadding = navBarInset + if (hasMiniPlayer) 154.dp else 88.dp
 
         val playTracksWithNotificationCheck: (List<Track>, Int) -> Unit = { list, idx ->
             onRequestNotificationPermissionIfNeeded()
             viewModel.playTracks(list, idx)
         }
 
-        SharedTransitionLayout(
+        // Root Box keeps main HorizontalPager permanently mounted beneath overlays so tab & scroll survive!
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(LumePalette.PureBlack)
+                .background(colors.background)
         ) {
-            AnimatedContent(
-                targetState = isNowPlayingOpen && playbackState.currentTrack != null,
-                transitionSpec = {
-                    if (targetState) {
-                        (fadeIn(tween(240)) + slideInVertically(tween(300)) { it / 6 })
-                            .togetherWith(fadeOut(tween(200)))
-                    } else {
-                        fadeIn(tween(220))
-                            .togetherWith(fadeOut(tween(220)) + slideOutVertically(tween(260)) { it / 6 })
-                    }
-                },
-                label = "nowPlayingTransition"
-            ) { expanded ->
-                if (expanded) {
-                    NowPlayingScreen(
-                        playbackState = playbackState,
-                        positionMsFlow = viewModel.playbackPositionMs,
-                        sharedTransitionScope = this@SharedTransitionLayout,
-                        animatedVisibilityScope = this@AnimatedContent,
-                        onDismiss = viewModel::closeNowPlaying,
-                        onTogglePlayPause = viewModel::togglePlayPause,
-                        onSkipNext = viewModel::skipNext,
-                        onSkipPrevious = viewModel::skipPrevious,
-                        onSeek = viewModel::seekTo,
-                        onToggleShuffle = viewModel::toggleShuffle,
-                        onCycleRepeat = viewModel::cycleRepeatMode,
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onSetPlaybackSpeed = viewModel::setPlaybackSpeed,
-                        onRemoveFromQueue = viewModel::removeFromQueue,
-                        onMoveQueueItem = viewModel::moveQueueItem,
-                        onSkipToQueueIndex = viewModel::skipToQueueIndex,
-                        onTrackOptions = { selectedTrackForOptions = it }
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .nestedScroll(scrollConnection)
-                    ) {
-                        HorizontalPager(
-                            state = pagerState,
-                            beyondViewportPageCount = 1,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .hazeSource(state = hazeState)
-                        ) { page ->
-                            when (LumeTab.entries[page]) {
-                                LumeTab.HOME -> HomeScreen(
-                                    tracks = allTracks,
-                                    recentTracks = recents,
-                                    favoriteTracks = favorites,
-                                    playbackState = playbackState,
-                                    loadState = loadState,
-                                    errorMessage = libraryError,
-                                    auditSummary = auditSummary,
-                                    topInset = topInset,
-                                    bottomInset = contentBottomPadding,
-                                    onPlayTracks = playTracksWithNotificationCheck,
-                                    onShuffleAll = {
-                                        onRequestNotificationPermissionIfNeeded()
-                                        viewModel.shuffleAll(allTracks)
-                                    },
-                                    onTrackOptions = { selectedTrackForOptions = it },
-                                    onOpenEnrichment = viewModel::openEnrichmentWizard,
-                                    onOpenSettings = viewModel::openSettings,
-                                    onOpenLibraryRecents = {
-                                        viewModel.setLibrarySection(LibrarySection.RECENTS)
-                                        scope.launch { pagerState.animateScrollToPage(LumeTab.LIBRARY.ordinal) }
-                                    },
-                                    onRefresh = viewModel::refreshLibrary
-                                )
-
-                                LumeTab.LIBRARY -> LibraryScreen(
-                                    tracks = sortedTracks,
-                                    albums = albums,
-                                    artists = artists,
-                                    playlists = playlists,
-                                    favoriteTracks = favorites,
-                                    recentTracks = recents,
-                                    selectedSection = librarySection,
-                                    sortOption = sortOption,
-                                    loadState = loadState,
-                                    playbackState = playbackState,
-                                    auditSummary = auditSummary,
-                                    topInset = topInset,
-                                    bottomInset = contentBottomPadding,
-                                    onSelectSection = viewModel::setLibrarySection,
-                                    onSelectSort = viewModel::setSortOption,
-                                    onPlayTracks = playTracksWithNotificationCheck,
-                                    onShuffleTracks = { list ->
-                                        onRequestNotificationPermissionIfNeeded()
-                                        viewModel.shuffleAll(list)
-                                    },
-                                    onTrackOptions = { selectedTrackForOptions = it },
-                                    onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
-                                    onDeletePlaylist = viewModel::deletePlaylist,
-                                    onOpenEnrichment = viewModel::openEnrichmentWizard,
-                                    onBatchEditTracks = viewModel::openMetadataEditor
-                                )
-
-                                LumeTab.SPOTIFY -> SpotifyScreen(
-                                    status = spotifyStatus,
-                                    topInset = topInset,
-                                    bottomInset = contentBottomPadding,
-                                    onRefreshStatus = { viewModel.refreshSpotifyStatus(silent = false) },
-                                    onRequestConnect = viewModel::requestSpotifyConnect,
-                                    onDisconnect = viewModel::disconnectSpotify,
-                                    onOpenSpotifyApp = viewModel::openSpotifyApp
-                                )
-
-                                LumeTab.YOUTUBE_MUSIC -> YouTubeMusicScreen(
-                                    status = youtubeStatus,
-                                    playbackState = playbackState,
-                                    positionMsFlow = viewModel.playbackPositionMs,
-                                    searchResults = youtubeSearchResults,
-                                    savedLinks = youtubeSavedLinks,
-                                    localTracks = allTracks,
-                                    isSearching = isYoutubeSearching,
-                                    activePlaylist = youtubeActivePlaylist,
-                                    isLoadingPlaylist = isLoadingYoutubePlaylist,
-                                    topInset = topInset,
-                                    bottomInset = contentBottomPadding,
-                                    onOpenYouTubeMusicApp = viewModel::openYouTubeMusicApp,
-                                    onSearch = viewModel::searchYouTubeMusic,
-                                    onSearchInOfficialApp = viewModel::openYouTubeMusicSearch,
-                                    onOpenExternalUrl = viewModel::openYouTubeMusicUrl,
-                                    onSaveLink = viewModel::saveYouTubeMusicLink,
-                                    onRemoveSavedLink = viewModel::removeYouTubeMusicLink,
-                                    onOpenPlaylist = viewModel::openYouTubePlaylist,
-                                    onLoadMorePlaylist = viewModel::loadMoreYouTubePlaylistItems,
-                                    onClosePlaylist = viewModel::closeYouTubePlaylist,
-                                    onOpenExternalItemOptions = { selectedExternalForOptions = it },
-                                    onTogglePlayPause = viewModel::togglePlayPause,
-                                    onSkipPrevious = viewModel::skipPrevious,
-                                    onSkipNext = viewModel::skipNext,
-                                    onOpenNowPlaying = viewModel::openNowPlaying
-                                )
-
-                                LumeTab.SEARCH -> SearchScreen(
-                                    query = searchQuery,
-                                    results = searchResults,
-                                    topArtists = artists,
-                                    playbackState = playbackState,
-                                    topInset = topInset,
-                                    bottomChromeHeight = searchBarBottomPadding,
-                                    onQueryChange = viewModel::updateSearchQuery,
-                                    onPlayTracks = playTracksWithNotificationCheck,
-                                    onTrackOptions = { selectedTrackForOptions = it }
-                                )
-                            }
+            SharedTransitionLayout(
+                modifier = Modifier.fillMaxSize()
+            ) {
+                AnimatedContent(
+                    targetState = navState.isNowPlayingOpen && playbackState.currentTrack != null,
+                    transitionSpec = {
+                        if (targetState) {
+                            (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 6 })
+                                .togetherWith(fadeOut(tween(180)))
+                        } else {
+                            fadeIn(tween(200))
+                                .togetherWith(fadeOut(tween(200)) + slideOutVertically(tween(240)) { it / 6 })
                         }
-
+                    },
+                    label = "nowPlayingTransition"
+                ) { expanded ->
+                    if (expanded) {
+                        NowPlayingScreen(
+                            playbackState = playbackState,
+                            positionMsFlow = viewModel.playbackPositionMs,
+                            sleepTimerRemainingMs = sleepTimerRemainingMs,
+                            sharedTransitionScope = this@SharedTransitionLayout,
+                            animatedVisibilityScope = this@AnimatedContent,
+                            onDismiss = viewModel::closeNowPlaying,
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onSkipNext = viewModel::skipNext,
+                            onSkipPrevious = viewModel::skipPrevious,
+                            onSeek = viewModel::seekTo,
+                            onToggleShuffle = viewModel::toggleShuffle,
+                            onCycleRepeat = viewModel::cycleRepeatMode,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onSetPlaybackSpeed = viewModel::setPlaybackSpeed,
+                            onToggleSleepTimer = {
+                                if (sleepTimerRemainingMs != null) {
+                                    viewModel.cancelSleepTimer()
+                                } else {
+                                    viewModel.scheduleSleepTimer(settings.defaultSleepTimerMinutes)
+                                }
+                            },
+                            onRemoveFromQueue = viewModel::removeFromQueue,
+                            onMoveQueueItem = viewModel::moveQueueItem,
+                            onSkipToQueueIndex = viewModel::skipToQueueIndex,
+                            onTrackOptions = { selectedTrackForOptions = it }
+                        )
+                    } else {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(topInset + 16.dp)
-                                .align(Alignment.TopCenter)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            LumePalette.PureBlack.copy(alpha = 0.88f),
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                        )
-
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    bottom = navBarInset + 12.dp
-                                ),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .fillMaxSize()
+                                .nestedScroll(scrollConnection)
                         ) {
-                            LumeGlassToast(
-                                message = toastMessage,
-                                hazeState = hazeState,
-                                accentColor = activePalette.accent,
-                                modifier = Modifier.padding(bottom = 10.dp)
-                            )
+                            HorizontalPager(
+                                state = pagerState,
+                                beyondViewportPageCount = 1,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .hazeSource(state = hazeState)
+                            ) { page ->
+                                when (LumeTab.entries[page]) {
+                                    LumeTab.HOME -> HomeScreen(
+                                        tracks = allTracks,
+                                        recentTracks = recents,
+                                        favoriteTracks = favorites,
+                                        playbackState = playbackState,
+                                        loadState = loadState,
+                                        errorMessage = libraryError,
+                                        auditSummary = auditSummary,
+                                        topInset = topInset,
+                                        bottomInset = contentBottomPadding,
+                                        onPlayTracks = playTracksWithNotificationCheck,
+                                        onShuffleAll = {
+                                            onRequestNotificationPermissionIfNeeded()
+                                            viewModel.shuffleAll(allTracks)
+                                        },
+                                        onTrackOptions = { selectedTrackForOptions = it },
+                                        onOpenEnrichment = viewModel::openEnrichmentWizard,
+                                        onOpenSettings = { viewModel.openSettings() },
+                                        onOpenLibraryRecents = {
+                                            viewModel.setLibrarySection(LibrarySection.RECENTS)
+                                            scope.launch { pagerState.animateScrollToPage(LumeTab.LIBRARY.ordinal) }
+                                        },
+                                        onRefresh = viewModel::refreshLibrary
+                                    )
 
-                            if (hasMiniPlayer) {
-                                LumeMiniPlayer(
-                                    playbackState = playbackState,
-                                    positionMsFlow = viewModel.playbackPositionMs,
-                                    hazeState = hazeState,
-                                    sharedTransitionScope = this@SharedTransitionLayout,
-                                    animatedVisibilityScope = this@AnimatedContent,
-                                    onExpand = viewModel::openNowPlaying,
-                                    onTogglePlayPause = viewModel::togglePlayPause,
-                                    onSkipPrevious = viewModel::skipPrevious,
-                                    onSkipNext = viewModel::skipNext
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
+                                    LumeTab.LIBRARY -> LibraryScreen(
+                                        tracks = sortedTracks,
+                                        albums = albums,
+                                        artists = artists,
+                                        playlists = playlists,
+                                        favoriteTracks = favorites,
+                                        recentTracks = recents,
+                                        selectedSection = librarySection,
+                                        sortOption = sortOption,
+                                        loadState = loadState,
+                                        playbackState = playbackState,
+                                        auditSummary = auditSummary,
+                                        topInset = topInset,
+                                        bottomInset = contentBottomPadding,
+                                        onSelectSection = viewModel::setLibrarySection,
+                                        onSelectSort = viewModel::setSortOption,
+                                        onToggleLibraryLayout = {
+                                            viewModel.updateSettings { cur ->
+                                                cur.copy(
+                                                    libraryLayout = if (cur.libraryLayout == LibraryLayout.LIST) {
+                                                        LibraryLayout.GRID
+                                                    } else {
+                                                        LibraryLayout.LIST
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        onPlayTracks = playTracksWithNotificationCheck,
+                                        onShuffleTracks = { list ->
+                                            onRequestNotificationPermissionIfNeeded()
+                                            viewModel.shuffleAll(list)
+                                        },
+                                        onTrackOptions = { selectedTrackForOptions = it },
+                                        onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
+                                        onDeletePlaylist = viewModel::deletePlaylist,
+                                        onOpenEnrichment = viewModel::openEnrichmentWizard,
+                                        onBatchEditTracks = viewModel::openMetadataEditor
+                                    )
+
+                                    LumeTab.SPOTIFY -> SpotifyScreen(
+                                        status = spotifyStatus,
+                                        playbackState = playbackState,
+                                        searchResults = spotifySearchResults,
+                                        isSearching = isSpotifySearching,
+                                        topInset = topInset,
+                                        bottomInset = contentBottomPadding,
+                                        onRefreshStatus = { viewModel.refreshSpotifyStatus(silent = false) },
+                                        onRequestConnect = viewModel::requestSpotifyConnect,
+                                        onDisconnect = viewModel::disconnectSpotify,
+                                        onOpenSpotifyApp = viewModel::openSpotifyApp,
+                                        onOpenServicesSettings = { viewModel.openSettings(SettingsCategory.SERVICES.name) },
+                                        onSearchSpotify = viewModel::searchSpotify,
+                                        onOpenSpotifyUrl = viewModel::openSpotifyUrl
+                                    )
+
+                                    LumeTab.YOUTUBE_MUSIC -> YouTubeMusicScreen(
+                                        status = youtubeStatus,
+                                        playbackState = playbackState,
+                                        searchResults = youtubeSearchResults,
+                                        savedLinks = youtubeSavedLinks,
+                                        localTracks = allTracks,
+                                        isSearching = isYoutubeSearching,
+                                        activePlaylist = youtubeActivePlaylist,
+                                        isLoadingPlaylist = isLoadingYoutubePlaylist,
+                                        topInset = topInset,
+                                        bottomInset = contentBottomPadding,
+                                        onOpenYouTubeMusicApp = viewModel::openYouTubeMusicApp,
+                                        onOpenServicesSettings = { viewModel.openSettings(SettingsCategory.SERVICES.name) },
+                                        onSearch = viewModel::searchYouTubeMusic,
+                                        onSearchInOfficialApp = viewModel::openYouTubeMusicSearch,
+                                        onOpenExternalUrl = viewModel::openYouTubeMusicUrl,
+                                        onSaveLink = viewModel::saveYouTubeMusicLink,
+                                        onRemoveSavedLink = viewModel::removeYouTubeMusicLink,
+                                        onOpenPlaylist = viewModel::openYouTubePlaylist,
+                                        onLoadMorePlaylist = viewModel::loadMoreYouTubePlaylistItems,
+                                        onClosePlaylist = viewModel::closeYouTubePlaylist,
+                                        onOpenExternalItemOptions = { selectedExternalForOptions = it }
+                                    )
+
+                                    LumeTab.SEARCH -> SearchScreen(
+                                        query = searchQuery,
+                                        results = searchResults,
+                                        recentSearches = recentSearches,
+                                        topArtists = artists,
+                                        youtubeResults = youtubeSearchResults,
+                                        spotifyResults = spotifySearchResults,
+                                        playbackState = playbackState,
+                                        topInset = topInset,
+                                        bottomChromeHeight = searchBarBottomPadding,
+                                        onQueryChange = viewModel::updateSearchQuery,
+                                        onSearchYouTube = viewModel::searchYouTubeMusic,
+                                        onSearchYouTubeExternal = viewModel::openYouTubeMusicSearch,
+                                        onSearchSpotify = viewModel::searchSpotify,
+                                        onSearchSpotifyExternal = viewModel::openSpotifySearch,
+                                        onOpenExternalUrl = { item ->
+                                            when (item.source) {
+                                                TrackSource.SPOTIFY -> viewModel.openSpotifyUrl(item.externalUrl)
+                                                else -> viewModel.openYouTubeMusicUrl(item.externalUrl)
+                                            }
+                                        },
+                                        onPlayTracks = playTracksWithNotificationCheck,
+                                        onTrackOptions = { selectedTrackForOptions = it }
+                                    )
+                                }
                             }
 
-                            LumeFloatingTabBar(
-                                selectedTab = LumeTab.entries[pagerState.currentPage],
-                                isCondensed = isTabBarCondensed,
-                                hazeState = hazeState,
-                                onTabSelected = { tab ->
-                                    isTabBarCondensed = false
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(tab.ordinal)
-                                    }
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(topInset + 14.dp)
+                                    .align(Alignment.TopCenter)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                colors.background.copy(alpha = 0.88f),
+                                                Color.Transparent
+                                            )
+                                        )
+                                    )
                             )
+
+                            val horizontalChromePad = if (settings.miniPlayerStyle == MiniPlayerStyle.DOCKED_BAR) 10.dp else 16.dp
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = horizontalChromePad,
+                                        end = horizontalChromePad,
+                                        bottom = navBarInset + 10.dp
+                                    ),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                LumeGlassToast(
+                                    message = toastMessage,
+                                    hazeState = hazeState,
+                                    accentColor = colors.accent,
+                                    modifier = Modifier.padding(bottom = 10.dp)
+                                )
+
+                                if (hasMiniPlayer) {
+                                    LumeMiniPlayer(
+                                        playbackState = playbackState,
+                                        positionMsFlow = viewModel.playbackPositionMs,
+                                        hazeState = hazeState,
+                                        sharedTransitionScope = this@SharedTransitionLayout,
+                                        animatedVisibilityScope = this@AnimatedContent,
+                                        onExpand = viewModel::openNowPlaying,
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onSkipPrevious = viewModel::skipPrevious,
+                                        onSkipNext = viewModel::skipNext
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                }
+
+                                LumeFloatingTabBar(
+                                    selectedTab = LumeTab.entries[pagerState.currentPage],
+                                    isCondensed = isTabBarCondensed,
+                                    hazeState = hazeState,
+                                    onTabSelected = { tab ->
+                                        isTabBarCondensed = false
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(tab.ordinal)
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
+                }
+            }
+
+            // Authoritative overlay BackHandler positioned AFTER HorizontalPager (LIFO priority over Library drilldown)
+            // and BEFORE ArtworkSearchScreen so inner crop preview can still intercept Back first.
+            BackHandler(enabled = navState.hasActiveOverlay) {
+                viewModel.handleOverlayBack()
+            }
+
+            // Layered Full-Screen Overlays (NEVER unmount pagerState beneath them!)
+            if (navState.isEnrichmentOpen) {
+                OverlayTouchBarrier {
+                    EnrichmentScreen(
+                        state = enrichmentState,
+                        onClose = viewModel::closeEnrichmentWizard,
+                        onStartSearch = viewModel::startEnrichmentSearch,
+                        onToggleProposal = viewModel::toggleEnrichmentProposal,
+                        onSetAllSelected = viewModel::setAllEnrichmentProposalsSelected,
+                        onApplySelected = viewModel::applyEnrichmentProposals,
+                        onCancelWork = viewModel::cancelEnrichmentOperation
+                    )
+                }
+            }
+
+            if (navState.isSettingsOpen) {
+                val activeCat = SettingsCategory.entries.firstOrNull { it.name == navState.activeSettingsCategoryName }
+                OverlayTouchBarrier {
+                    SettingsScreen(
+                        settings = settings,
+                        activeCategory = activeCat,
+                        storageUsage = storageUsage,
+                        spotifyStatus = spotifyStatus,
+                        youtubeStatus = youtubeStatus,
+                        credentialStatus = credentialStatus,
+                        apiTestResults = apiTestResults,
+                        isTestingApi = isTestingApi,
+                        sleepTimerRemainingMs = sleepTimerRemainingMs,
+                        isKeystoreBacked = viewModel.isKeystoreBacked(),
+                        hasAudioPermission = viewModel.hasAudioPermission(),
+                        hasGoogleCseConfigured = viewModel.isGoogleCseConfigured(),
+                        onSelectCategory = { cat -> viewModel.selectSettingsCategory(cat?.name) },
+                        onNavigateBack = viewModel::navigateBackInSettings,
+                        onUpdateSettings = viewModel::updateSettings,
+                        onResetSettingsToDefaults = viewModel::resetSettingsToDefaults,
+                        onRefreshStorage = viewModel::refreshStorageUsage,
+                        onClearImageCache = viewModel::clearImageCache,
+                        onClearTempCache = viewModel::clearTempCache,
+                        onClearCustomCovers = viewModel::clearCustomCoversCache,
+                        onRefreshLibrary = viewModel::refreshLibrary,
+                        onRestoreHiddenTracks = viewModel::restoreHiddenTracks,
+                        onRestoreAllMetadata = viewModel::restoreAllMetadata,
+                        onScheduleSleepTimer = viewModel::scheduleSleepTimer,
+                        onCancelSleepTimer = viewModel::cancelSleepTimer,
+                        onOpenSpotifyApp = viewModel::openSpotifyApp,
+                        onConnectSpotify = viewModel::requestSpotifyConnect,
+                        onReconnectSpotify = viewModel::reconnectSpotify,
+                        onDisconnectSpotify = viewModel::disconnectSpotify,
+                        onOpenYouTubeMusicApp = viewModel::openYouTubeMusicApp,
+                        onSaveEncryptedSecret = viewModel::saveEncryptedSecret,
+                        onRemoveEncryptedSecret = viewModel::removeEncryptedSecret,
+                        onTestSpotifyConfig = viewModel::testSpotifyConfiguration,
+                        onTestYouTubeApiKey = viewModel::testYouTubeApiKey,
+                        onTestGoogleCse = viewModel::testGoogleCseCredentials,
+                        onClearHistory = viewModel::clearPlaybackHistory,
+                        onClearRecentSearches = viewModel::clearRecentSearches,
+                        onResetPrivacy = viewModel::resetPrivacySettings,
+                        onOpenAppSystemSettings = onOpenAppSettings,
+                        onExportBackup = viewModel::requestBackupExport,
+                        onImportBackup = viewModel::requestBackupImport
+                    )
+                }
+            }
+
+            if (navState.isMetadataEditorOpen && editorTracks.isNotEmpty()) {
+                OverlayTouchBarrier {
+                    MetadataEditorScreen(
+                        tracks = editorTracks,
+                        detectedFormat = viewModel.detectAudioFormat(editorTracks.first()),
+                        pendingCoverPath = editorPendingCover,
+                        pendingArtistImagePath = editorPendingArtistImg,
+                        isSaving = isSavingMetadata,
+                        onClose = viewModel::closeMetadataEditor,
+                        onOpenArtworkSearch = { query, forArtist ->
+                            viewModel.openArtworkSearch(query, forArtist)
+                        },
+                        onPickCoverFromGallery = { forArtist ->
+                            viewModel.requestGalleryCoverPicker(forArtist)
+                        },
+                        onSave = viewModel::saveMetadataEdit,
+                        onRestoreOriginal = viewModel::restoreOriginalMetadata
+                    )
+                }
+            }
+
+            if (navState.isArtworkSearchOpen && artworkSearchSession != null) {
+                val session = artworkSearchSession!!
+                OverlayTouchBarrier {
+                    ArtworkSearchScreen(
+                        initialQuery = session.initialQuery,
+                        suggestions = session.suggestions,
+                        forArtist = session.forArtist,
+                        searchClient = viewModel.artworkSearchClient,
+                        filePrefix = session.filePrefix,
+                        onClose = viewModel::closeArtworkSearch,
+                        onPickFromGallery = {
+                            viewModel.requestGalleryCoverPicker(
+                                forArtist = session.forArtist,
+                                directApplyTracks = session.directApplyTracks
+                            )
+                        },
+                        onArtworkConfirmed = viewModel::onArtworkSelectedFromSearch
+                    )
                 }
             }
         }
@@ -534,7 +618,12 @@ fun LumeAppRoot(
             ExternalItemOptionsBottomSheet(
                 item = ext,
                 onDismiss = { selectedExternalForOptions = null },
-                onOpenInService = { viewModel.openYouTubeMusicUrl(ext.externalUrl) },
+                onOpenInService = {
+                    when (ext.source) {
+                        TrackSource.SPOTIFY -> viewModel.openSpotifyUrl(ext.externalUrl)
+                        else -> viewModel.openYouTubeMusicUrl(ext.externalUrl)
+                    }
+                },
                 onShareLink = {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -544,5 +633,20 @@ fun LumeAppRoot(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun OverlayTouchBarrier(content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+    ) {
+        content()
     }
 }

@@ -1,6 +1,6 @@
 package com.joao.lume.ui.screens
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +27,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restore
@@ -61,8 +63,7 @@ import androidx.compose.ui.unit.dp
 import com.joao.lume.data.metadata.AudioFormatSupport
 import com.joao.lume.domain.model.Track
 import com.joao.lume.ui.components.ArtworkThumbnail
-import com.joao.lume.ui.theme.LocalDynamicPalette
-import com.joao.lume.ui.theme.LumePalette
+import com.joao.lume.ui.theme.LocalLumeColors
 import java.io.File
 
 data class MetadataEditSubmission(
@@ -95,11 +96,9 @@ fun MetadataEditorScreen(
     onSave: (MetadataEditSubmission) -> Unit,
     onRestoreOriginal: (List<Track>) -> Unit
 ) {
-    BackHandler(onBack = onClose)
-
     val isBatch = tracks.size > 1
     val primary = tracks.firstOrNull() ?: return
-    val accent = LocalDynamicPalette.current.accent
+    val colors = LocalLumeColors.current
 
     var title by remember(primary.id, isBatch) { mutableStateOf(if (isBatch) "" else primary.displayTitle) }
     var artist by remember(primary.id, isBatch) { mutableStateOf(if (isBatch) "" else primary.displayArtist) }
@@ -118,6 +117,7 @@ fun MetadataEditorScreen(
     var composer by remember(primary.id, isBatch) { mutableStateOf(if (isBatch) "" else primary.displayComposer) }
     var removeCustomCover by remember(primary.id) { mutableStateOf(false) }
     var writeToFile by remember(primary.id) { mutableStateOf(false) }
+    var showAdvancedFields by remember { mutableStateOf(false) }
 
     val previewArtworkModel: Any? = when {
         removeCustomCover -> if (primary.hasValidArt) primary.albumArtUri else null
@@ -150,39 +150,38 @@ fun MetadataEditorScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(LumePalette.PureBlack)
+            .background(colors.background)
             .padding(top = topInset)
     ) {
-        // Top bar: back arrow, "Editor de metadados", amber check
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onClose) {
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Voltar",
-                    tint = LumePalette.TextPrimary
+                    tint = colors.textPrimary
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (isBatch) "Editar ${tracks.size} músicas" else "Editor de metadados",
                     style = MaterialTheme.typography.titleLarge,
-                    color = LumePalette.TextPrimary,
+                    color = colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = if (isBatch) {
-                        "Campos em branco mantêm o valor individual"
+                        "Somente campos preenchidos serão aplicados em lote"
                     } else {
                         "${primary.metadataOrigin.label} • ${detectedFormat.label}"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = LumePalette.TextSecondary,
+                    color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -193,16 +192,16 @@ fun MetadataEditorScreen(
                         .padding(end = 12.dp)
                         .size(22.dp),
                     strokeWidth = 2.5.dp,
-                    color = accent
+                    color = colors.accent
                 )
             } else {
-                IconButton(onClick = { onSave(buildSubmission()) }) {
-                    Icon(Icons.Rounded.Check, contentDescription = "Salvar alterações", tint = accent)
+                IconButton(onClick = { onSave(buildSubmission()) }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Rounded.Check, contentDescription = "Salvar alterações", tint = colors.accent)
                 }
             }
         }
 
-        HorizontalDivider(color = LumePalette.Hairline)
+        HorizontalDivider(color = colors.divider)
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -214,7 +213,7 @@ fun MetadataEditorScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Centered large square cover + full-width Buscar capa / Galeria buttons (matching mockup)
+            // Centered large square cover + Buscar capa / Galeria
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -228,11 +227,11 @@ fun MetadataEditorScreen(
                         decodeSizePx = 512,
                         iconSize = 56.dp,
                         modifier = Modifier
-                            .size(184.dp)
+                            .size(180.dp)
                             .shadow(
-                                elevation = 20.dp,
+                                elevation = 18.dp,
                                 shape = RoundedCornerShape(22.dp),
-                                ambientColor = accent.copy(alpha = 0.35f),
+                                ambientColor = colors.accent.copy(alpha = 0.30f),
                                 spotColor = Color.Black
                             )
                     )
@@ -251,8 +250,8 @@ fun MetadataEditorScreen(
                                 onOpenArtworkSearch(q, false)
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = accent,
-                                contentColor = LumePalette.DefaultOnAccent
+                                containerColor = colors.accent,
+                                contentColor = colors.onAccent
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -283,22 +282,22 @@ fun MetadataEditorScreen(
                         Text(
                             text = "Voltar à capa original",
                             style = MaterialTheme.typography.labelMedium,
-                            color = LumePalette.Warning,
+                            color = colors.warning,
                             modifier = Modifier.clickable { removeCustomCover = true }
                         )
                     }
                 }
             }
 
-            // Artist photo selector
+            // Artist photo row
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(LumePalette.SurfaceLow)
-                        .border(1.dp, LumePalette.Hairline, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .background(colors.surface)
+                        .border(1.dp, colors.divider, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!pendingArtistImagePath.isNullOrBlank()) {
@@ -314,19 +313,19 @@ fun MetadataEditorScreen(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(LumePalette.SurfaceHigh),
+                                .background(colors.surfaceRaised),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Person, contentDescription = null, tint = accent)
+                            Icon(Icons.Rounded.Person, contentDescription = null, tint = colors.accent)
                         }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Imagem do artista", style = MaterialTheme.typography.titleSmall, color = LumePalette.TextPrimary)
+                        Text("Foto do artista", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                         Text(
-                            text = if (!pendingArtistImagePath.isNullOrBlank()) "Nova imagem selecionada" else artist.ifBlank { primary.displayArtist },
+                            text = if (!pendingArtistImagePath.isNullOrBlank()) "Nova foto selecionada" else artist.ifBlank { primary.displayArtist },
                             style = MaterialTheme.typography.bodySmall,
-                            color = LumePalette.TextSecondary,
+                            color = colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -339,19 +338,19 @@ fun MetadataEditorScreen(
                     }
                     Spacer(Modifier.width(4.dp))
                     IconButton(onClick = { onPickCoverFromGallery(true) }) {
-                        Icon(Icons.Rounded.Image, contentDescription = "Galeria do artista", tint = LumePalette.TextSecondary)
+                        Icon(Icons.Rounded.Image, contentDescription = "Galeria do artista", tint = colors.textSecondary)
                     }
                 }
             }
 
-            // Storage mode differentiation switch card (App DB vs Audio File)
+            // Explicit DB vs File switch
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(LumePalette.SurfaceLow)
-                        .border(1.dp, LumePalette.Hairline, RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.divider, RoundedCornerShape(16.dp))
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -360,19 +359,19 @@ fun MetadataEditorScreen(
                             text = "Gravar também no arquivo de áudio",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = LumePalette.TextPrimary
+                            color = colors.textPrimary
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
                             text = if (writeToFile && detectedFormat.supportsDirectWrite) {
-                                "Grava tags ${detectedFormat.label} diretamente no arquivo com backup automático."
+                                "Escreve tags ${detectedFormat.label} com backup .bak automático antes de gravar."
                             } else if (!detectedFormat.supportsDirectWrite) {
-                                "${detectedFormat.label}. As alterações serão mantidas com segurança apenas no banco do Lume."
+                                "${detectedFormat.label}. As alterações ficam salvas apenas no banco do Lume."
                             } else {
-                                "Desativado: salva apenas no banco do Lume sem alterar o arquivo original."
+                                "Desativado: salva apenas no banco do Lume sem tocar no arquivo original."
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = LumePalette.TextSecondary
+                            color = colors.textSecondary
                         )
                     }
                     Spacer(Modifier.width(12.dp))
@@ -380,12 +379,12 @@ fun MetadataEditorScreen(
                         checked = writeToFile && detectedFormat.supportsDirectWrite,
                         onCheckedChange = { if (detectedFormat.supportsDirectWrite) writeToFile = it },
                         enabled = detectedFormat.supportsDirectWrite,
-                        colors = SwitchDefaults.colors(checkedTrackColor = accent)
+                        colors = SwitchDefaults.colors(checkedTrackColor = colors.accent)
                     )
                 }
             }
 
-            // Text fields
+            // Primary fields
             if (!isBatch) {
                 item {
                     OutlinedTextField(
@@ -422,17 +421,6 @@ fun MetadataEditorScreen(
             }
 
             item {
-                OutlinedTextField(
-                    value = albumArtist,
-                    onValueChange = { albumArtist = it },
-                    label = { Text("Artista do álbum") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -457,52 +445,94 @@ fun MetadataEditorScreen(
                 }
             }
 
+            // Collapsible Advanced Tags section (per design.md Section 6)
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.divider, RoundedCornerShape(16.dp))
                 ) {
-                    OutlinedTextField(
-                        value = trackNumText,
-                        onValueChange = { trackNumText = it.filter(Char::isDigit).take(4) },
-                        label = { Text("Nº da faixa") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = discNumText,
-                        onValueChange = { discNumText = it.filter(Char::isDigit).take(3) },
-                        label = { Text("Nº do disco") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAdvancedFields = !showAdvancedFields }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text("Campos avançados", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                            Text("Artista do álbum, nº faixa/disco e compositor", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                        }
+                        Icon(
+                            imageVector = if (showAdvancedFields) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showAdvancedFields) "Ocultar campos avançados" else "Mostrar campos avançados",
+                            tint = colors.textSecondary
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showAdvancedFields) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = albumArtist,
+                                onValueChange = { albumArtist = it },
+                                label = { Text("Artista do álbum") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = trackNumText,
+                                    onValueChange = { trackNumText = it.filter(Char::isDigit).take(4) },
+                                    label = { Text("Nº da faixa") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = discNumText,
+                                    onValueChange = { discNumText = it.filter(Char::isDigit).take(3) },
+                                    label = { Text("Nº do disco") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            OutlinedTextField(
+                                value = composer,
+                                onValueChange = { composer = it },
+                                label = { Text("Compositor") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
 
-            item {
-                OutlinedTextField(
-                    value = composer,
-                    onValueChange = { composer = it },
-                    label = { Text("Compositor") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            // Full-width amber Save button
+            // Full-width Save CTA
             item {
                 Spacer(Modifier.height(4.dp))
                 Button(
                     onClick = { onSave(buildSubmission()) },
                     enabled = !isSaving,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = LumePalette.DefaultOnAccent
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -532,9 +562,9 @@ fun MetadataEditorScreen(
                         .height(48.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Icon(Icons.Rounded.Restore, contentDescription = null, tint = LumePalette.Warning)
+                    Icon(Icons.Rounded.Restore, contentDescription = null, tint = colors.warning)
                     Spacer(Modifier.width(8.dp))
-                    Text("Restaurar informações originais", color = LumePalette.Warning)
+                    Text("Restaurar informações originais", color = colors.warning)
                 }
             }
         }

@@ -1,61 +1,27 @@
-# PROGRESS — Etapa 1 (2026-12-13/14)
+# Lume Player — Progresso do Projeto
 
-## Feito
+## Versão 3.1.0 (`feat/lume-v3.1`)
 
-- Projeto gerado pelo AntiGravity com o modelo `gemini-4-neon-xhigh`
-  (Gemini 4 mais forte disponível no `agy`), a partir de `PROMPT.md` + `TASK.md`,
-  com as skills globais do Joao visíveis em `~/.gemini/config/skills/`
-  (335 skills copiadas pelo outro agente; design e android conferidas).
-- Código: 33 arquivos Kotlin, ~8.400 linhas.
-  - Biblioteca offline via MediaStore (músicas, álbuns, artistas, busca local),
-    tela de permissão guiada.
-  - Completar capas/artistas: detecção do que falta, MusicBrainz + Cover Art
-    Archive, reserva iTunes, prévia antes de aplicar, cache em Room.
-  - "Tocando agora" com fundo dinâmico pela capa (Palette + degradê animado,
-    regra 60-30-10, base AMOLED preto).
-  - Pílula flutuante de liquid glass (Haze + AGSL) com mini-player; vidro só
-    nos elementos flutuantes. Abas Início, Biblioteca, Spotify, Busca.
-  - Reprodução local Media3 (ExoPlayer + MediaSessionService), fila,
-    embaralhar, repetir, favorito.
-  - Notificação de mídia + Live Updates Android 16 (promoted ongoing +
-    ProgressStyle, guarda de versão, fallback).
-  - Spotify atrás de interface `SpotifyController` com stub honesto e tela de
-    conexão (Premium + app oficial); client ID via `local.properties`,
-    vazio por padrão, nenhuma credencial inventada.
-- Toolchain instalada em espaço do usuário: JDK 17 (`~/.local/jdk17`),
-  Android SDK platform 36 + build-tools 36 (`~/.local/android-sdk`).
-- **APK de debug compilado e assinado**: `app/build/outputs/apk/debug/app-debug.apk`
-  (70.800.839 bytes), `com.joao.lume` 0.1.0, minSdk 29, target/compileSdk 36,
-  permissões conferidas via `aapt2 dump badging`, assinatura verificada.
+### Concluído e verificado (compilação + testes JVM)
+- **Navegação & Back Stack (`LumeNavigationState` + `LumeAppRoot`):**
+  - Removidos retornos antecipados que desmontavam o `HorizontalPager`; aba ativa e scroll agora permanecem preservados ao abrir/fechar Configurações, Editor, Busca de Capas e Enriquecimento.
+  - Estado `activeSettingsCategory` elevado ao `LumeViewModel` e `BackHandler` único em prioridade LIFO elimina fechamento acidental do app ao voltar de Configurações.
+- **Sistema de Personalização 100% Conectado (`LumeSettings` + `LumeTheme` + `LiquidGlass`):**
+  - Implementado `LocalLumeColors` com paleta AMOLED V3.1 (`#050506`, `#151619`, `#F3A35B`) e modo Claro Papel Quente aplicado em todas as telas.
+  - Conectados `miniPlayerStyle` (3 modos reais), `nowPlayingStyle` (3 modos reais), `libraryLayout` (Lista/Grade), `glassOpacity` (lido em `LiquidGlass.kt`), `autoPlay` (em `LumePlaybackService`), `hapticsEnabled`, `defaultLibrarySectionName` e `defaultSleepTimerMinutes` (atalho no Now Playing).
+  - Removidas opções mortas sem implementação da UI (`onHeadsetConnect`, `mediaButtonAction`) e adicionado botão **Restaurar padrões** + **Prévia ao vivo**.
+- **Spectrum Global Configurável (`AudioSpectrumEngine` + `LumeSpectrum`):**
+  - Disponível em Home, Biblioteca, Busca, Spotify, YouTube Music e Now Playing, com modos `BARS`, `WAVEFORM`, `DOTS` e `OFF`, intensidade, altura e visibilidade por tela.
+  - Usa Media3 `Visualizer` quando permitido e fallback estimado honesto sem capturar áudio externo.
+- **Serviços e APIs (`SettingsScreen` + `LumeViewModel` + `SecureTokenStore`):**
+  - Guias passo a passo inline, mostrar/ocultar chave, status de configuração, botões **Salvar / Testar chave (HTTP real) / Remover** para Spotify, YouTube Data API v3 e Google CSE.
+  - Análise técnica documentada do `Yigder/Prism` (commit `f2c5ff3f`, GPL-3.0, `NewPipeExtractor`) em `docs/INTEGRATIONS_V3_1.md`.
+- **Rebrand Completo & Marca Vetorial (`design.md`):**
+  - Símbolo vetorial `ic_lume_brand_mark.xml`, monocromático `ic_lume_notification.xml`, `LumeBrand.kt` (`LumeBrandMark`, `LumeWordmark`, `LumeArtworkPlaceholder`).
+  - `YouTubeMusicScreen` unificada ao shell do Lume (removendo mini-player e pílula de espectro duplicados da captura anterior).
+  - `SearchScreen` com separação por origem (Local / YouTube Music / Spotify) e `MetadataEditorScreen` com seção avançada recolhível.
 
-## Ambiente (por que o build foi assim)
-
-- Java não tem rede nesta VM: socket de processo Java é interceptado
-  (daemon/worker do Gradle não conectam; download via Java recebe texto de
-  negação). Gemini gerou o código e passou o tempo restante lutando com o
-  daemon; a compilação foi concluída fora do AntiGravity com:
-  dependências pré-baixadas via curl para `local-maven/` (~1,5 GB, 1.900+
-  módulos), Gradle offline no mesmo processo (GRADLE_OPTS casando com
-  `org.gradle.jvmargs`), javac do BuildConfig manual, heap de 1024m
-  (512m deu OOM no D8; 1536m foi morto por OOM da VM compartilhada).
-- Restarts do runtime interromperam o `agy` e builds algumas vezes; tudo foi
-  retomado de checkpoints verificados, sem retrabalho de código.
-
-## Não verificado (honesto)
-
-- **Nada foi testado em aparelho real nem emulador** (emulador indisponível
-  nesta VM). Sem prints das telas: não há `@Preview` no código e renderizar
-  preview exigiria dependências novas + outro build longo.
-- Live Updates/Now Bar, fundo dinâmico, vidro, MediaStore e completar capas
-  só foram conferidos por leitura de código e compilação.
-- Warnings de compilação: ícones `QueueMusic`/`PlaylistAdd` depreciados,
-  `FlowPreview` sem opt-in, `UnstableApi` do Media3. Nada bloqueante.
-
-## Falta / próximos passos
-
-1. Joao instalar o APK no S25 Ultra e aprovar o visual (prints dele).
-2. Joao criar o client ID no Spotify Developer e colocar em
-   `local.properties` (passo a passo no README) para a etapa do App Remote.
-3. Etapa 2: Spotify real (App Remote + OAuth PKCE + Web API), letras LRCLIB,
-   widget Glance, temporizador de sono, equalizador, crossfade.
-4. Decidir nome final do app (hoje "Lume", placeholder).
+### Pendente de verificação em aparelho físico / emulador Android
+- Execução visual em aparelho físico (Dark AMOLED, Light Warm-Paper, telas estreitas, fontes ampliadas 1.3×, TalkBack).
+- Teste ponta a ponta de áudio Media3 em background, Bluetooth, fones e `Visualizer` em hardware real.
+- Teste ponta a ponta de OAuth Spotify (`lume://spotify-callback`) e escrita de tags com `MediaStore.createWriteRequest` no Android 11+.

@@ -3,7 +3,17 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Monochrome crystal play-triangle silhouette + 3-bar Lume waveform -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M5,9.5C5,8.67 5.67,8 6.5,8C7.33,8 8,8.67 8,9.5V14.5C8,15.33 7.33,16 6.5,16C5.67,16 5,15.33 5,14.5V9.5ZM10.5,5.5C10.5,4.67 11.17,4 12,4C12.83,4 13.5,4.67 13.5,5.5V18.5C13.5,19.33 12.83,20 12,20C11.17,20 10.5,19.33 10.5,18.5V5.5ZM16,10.5C16,9.67 16.67,9 17.5,9C18.33,9 19,9.67 19,10.5V13.5C19,14.33 18.33,15 17.5,15C16.67,15 16,14.33 16,13.5V10.5Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M5,4.2 L19.8,12 L5,19.8 Z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M8.5,10.2 L8.5,13.8 M11.4,8.3 L11.4,15.7 M14.3,10.5 L14.3,13.5" />
 </vector>

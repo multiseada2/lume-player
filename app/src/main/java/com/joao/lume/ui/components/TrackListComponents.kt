@@ -72,7 +72,7 @@ fun TrackListRow(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalDynamicPalette.current
+    val colors = com.joao.lume.ui.theme.LocalLumeColors.current
     val durationStyle = remember {
         androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
     }
@@ -97,13 +97,13 @@ fun TrackListRow(
                     modifier = Modifier
                         .matchParentSize()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = 0.48f)),
+                        .background(Color.Black.copy(alpha = 0.52f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.GraphicEq,
                         contentDescription = if (isPlaying) "Tocando agora" else "Pausada",
-                        tint = palette.accent,
+                        tint = colors.accent,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -116,7 +116,7 @@ fun TrackListRow(
             Text(
                 text = track.displayTitle,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (isCurrent) palette.accent else LumePalette.TextPrimary,
+                color = if (isCurrent) colors.accent else colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -124,7 +124,7 @@ fun TrackListRow(
             Text(
                 text = "${track.displayArtist}  •  ${track.displayAlbum}",
                 style = MaterialTheme.typography.bodySmall,
-                color = LumePalette.TextSecondary,
+                color = colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -135,17 +135,17 @@ fun TrackListRow(
         Text(
             text = formatDurationMs(track.durationMs),
             style = MaterialTheme.typography.labelMedium.merge(durationStyle),
-            color = LumePalette.TextTertiary
+            color = colors.textMuted
         )
 
         IconButton(
             onClick = onMoreClick,
-            modifier = Modifier.size(44.dp)
+            modifier = Modifier.size(48.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = "Opções de ${track.displayTitle}",
-                tint = LumePalette.TextSecondary,
+                tint = colors.textSecondary,
                 modifier = Modifier.size(20.dp)
             )
         }

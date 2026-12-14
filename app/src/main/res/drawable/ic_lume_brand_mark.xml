@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Refined geometric faceted crystal play-triangle + symmetric 5-bar amber waveform -->
+    <path
+        android:fillColor="#18F5D8B4"
+        android:pathData="M30,22 L84,54 L30,86 Z" />
+    <path
+        android:fillColor="#14FFFFFF"
+        android:pathData="M30,22 L84,54 L52,54 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFF5D8B4"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M30,22 L84,54 L30,86 Z" />
+    <!-- Symmetric 5-bar amber waveform -->
+    <path
+        android:strokeColor="#FFF3A35B"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:pathData="M39,48 L39,60 M46,42 L46,66 M53,36 L53,72 M60,43 L60,65 M67,49 L67,59" />
+    <path
+        android:strokeColor="#FFFFC078"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:pathData="M53,39 L53,69" />
+</vector>

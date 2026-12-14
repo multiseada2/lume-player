@@ -1,6 +1,5 @@
 package com.joao.lume.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,25 +37,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.joao.lume.data.enrichment.LibraryAuditSummary
 import com.joao.lume.data.repository.LibraryLoadState
 import com.joao.lume.domain.model.PlaybackState
 import com.joao.lume.domain.model.Track
 import com.joao.lume.ui.components.ArtworkThumbnail
+import com.joao.lume.ui.components.LumeSpectrum
+import com.joao.lume.ui.components.LumeWordmark
 import com.joao.lume.ui.components.TrackListRow
 import com.joao.lume.ui.components.TrackRowSkeleton
-import com.joao.lume.ui.theme.LocalDynamicPalette
-import com.joao.lume.ui.theme.LumePalette
+import com.joao.lume.ui.theme.LocalLumeColors
+import com.joao.lume.ui.theme.LocalLumeSettings
 import java.util.Calendar
 
 @Composable
@@ -79,7 +73,8 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalDynamicPalette.current
+    val colors = LocalLumeColors.current
+    val settings = LocalLumeSettings.current
     val greeting = remember { timeOfDayGreeting() }
     val recentOrAdded = remember(recentTracks, tracks) {
         if (recentTracks.isNotEmpty()) {
@@ -93,10 +88,10 @@ fun HomeScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(LumePalette.PureBlack),
+            .background(colors.background),
         contentPadding = PaddingValues(top = topInset + 12.dp, bottom = bottomInset)
     ) {
-        // Brand overline + contextual greeting + settings & amber shuffle circle
+        // Editorial brand header: compact LUME wordmark + greeting + settings & amber shuffle
         item(key = "home_header", contentType = "header") {
             Row(
                 modifier = Modifier
@@ -106,57 +101,42 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        LumeBrandGlyph(
-                            accent = palette.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "LUME PLAYER",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.8.sp,
-                            color = palette.accent
-                        )
-                    }
+                    LumeWordmark(showPlayerLabel = true, iconSize = 17.dp)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = greeting,
                         style = MaterialTheme.typography.displaySmall,
-                        color = LumePalette.TextPrimary
+                        color = colors.textPrimary
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     val subtitle = when {
                         loadState == LibraryLoadState.SCANNING -> "Lendo sua biblioteca local..."
                         tracks.isEmpty() -> "Nenhuma faixa local encontrada"
-                        else -> "${tracks.size} músicas prontas para tocar offline"
+                        else -> "${tracks.size} músicas no aparelho"
                     }
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = LumePalette.TextSecondary
+                        color = colors.textSecondary
                     )
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(LumePalette.SurfaceLow)
+                            .background(colors.surface)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = "Configurações",
-                            tint = LumePalette.TextPrimary,
-                            modifier = Modifier.size(20.dp)
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
                     if (tracks.isNotEmpty()) {
@@ -164,7 +144,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(palette.accent)
+                                .background(colors.accent)
                                 .clickable(
                                     onClickLabel = "Tocar tudo em ordem aleatória",
                                     onClick = onShuffleAll
@@ -174,12 +154,22 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
                                 contentDescription = "Tocar aleatório",
-                                tint = palette.onAccent,
+                                tint = colors.onAccent,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                 }
+            }
+        }
+
+        // Subtle atmospheric Global Spectrum band (controlled by Settings)
+        if (settings.isSpectrumActive && settings.spectrumShowInHome && playbackState.currentTrack != null) {
+            item(key = "home_spectrum", contentType = "spectrum") {
+                LumeSpectrum(
+                    isPlaying = playbackState.isPlaying,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                )
             }
         }
 
@@ -195,22 +185,22 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 32.dp)
+                        .padding(horizontal = 20.dp, vertical = 28.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(LumePalette.SurfaceLow)
-                        .border(1.dp, LumePalette.Hairline, RoundedCornerShape(20.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.divider, RoundedCornerShape(20.dp))
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = "Não foi possível ler as músicas",
                         style = MaterialTheme.typography.titleLarge,
-                        color = LumePalette.TextPrimary
+                        color = colors.textPrimary
                     )
                     Text(
                         text = errorMessage ?: "Tente atualizar a biblioteca novamente.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = LumePalette.TextSecondary
+                        color = colors.textSecondary
                     )
                     OutlinedButton(onClick = onRefresh) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -227,29 +217,29 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 28.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(LumePalette.SurfaceLow)
-                        .border(1.dp, LumePalette.Hairline, RoundedCornerShape(22.dp))
+                        .padding(horizontal = 20.dp, vertical = 24.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.divider, RoundedCornerShape(20.dp))
                         .padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
                         text = "Nenhuma música encontrada neste aparelho",
                         style = MaterialTheme.typography.headlineSmall,
-                        color = LumePalette.TextPrimary
+                        color = colors.textPrimary
                     )
                     Text(
-                        text = "Adicione arquivos MP3, FLAC, M4A ou OGG na pasta Music do celular e toque em atualizar. O Lume nunca exibe faixas fictícias no lugar da sua biblioteca real.",
+                        text = "Adicione arquivos MP3, FLAC, M4A ou OGG na pasta Music do celular e toque em atualizar. O Lume exibe apenas sua biblioteca real.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = LumePalette.TextSecondary
+                        color = colors.textSecondary
                     )
                     Button(
                         onClick = onRefresh,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accent,
-                            contentColor = palette.onAccent
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent
                         )
                     ) {
                         Text("Atualizar biblioteca")
@@ -259,16 +249,15 @@ fun HomeScreen(
             return@LazyColumn
         }
 
-        // Metadata enrichment prompt (flat dark neutral surface)
         if (auditSummary.affectedTrackCount > 0) {
             item(key = "enrichment_prompt", contentType = "banner") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(LumePalette.SurfaceLow)
-                        .border(1.dp, LumePalette.Hairline, RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.divider, RoundedCornerShape(16.dp))
                         .clickable(onClick = onOpenEnrichment)
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -276,28 +265,27 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.AutoFixHigh,
                         contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(22.dp)
+                        tint = colors.accent,
+                        modifier = Modifier.size(21.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Completar minha biblioteca",
+                            text = "Completar capas e metadados",
                             style = MaterialTheme.typography.titleSmall,
-                            color = LumePalette.TextPrimary
+                            color = colors.textPrimary
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "${auditSummary.affectedTrackCount} faixas sem capa em alta ou dados completos",
+                            text = "${auditSummary.affectedTrackCount} faixas com dados incompletos",
                             style = MaterialTheme.typography.bodySmall,
-                            color = LumePalette.TextSecondary
+                            color = colors.textSecondary
                         )
                     }
                 }
             }
         }
 
-        // Recent / Recently Added horizontal cover shelf with amber "Ver tudo"
         if (recentOrAdded.isNotEmpty()) {
             item(key = "recent_title", contentType = "section_title") {
                 Row(
@@ -310,16 +298,16 @@ fun HomeScreen(
                     Text(
                         text = recentShelfTitle,
                         style = MaterialTheme.typography.titleLarge,
-                        color = LumePalette.TextPrimary
+                        color = colors.textPrimary
                     )
                     Text(
                         text = "Ver tudo",
                         style = MaterialTheme.typography.labelLarge,
-                        color = palette.accent,
+                        color = colors.accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onOpenLibraryRecents)
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -335,28 +323,28 @@ fun HomeScreen(
                     ) { index, track ->
                         Column(
                             modifier = Modifier
-                                .width(142.dp)
+                                .width(140.dp)
                                 .clickable { onPlayTracks(recentOrAdded, index) }
                         ) {
                             ArtworkThumbnail(
                                 model = track.effectiveArtworkModel,
                                 contentDescription = "Capa de ${track.displayTitle}",
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 iconSize = 36.dp,
-                                modifier = Modifier.size(142.dp)
+                                modifier = Modifier.size(140.dp)
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = track.displayTitle,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = LumePalette.TextPrimary,
+                                color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = track.displayArtist,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LumePalette.TextSecondary,
+                                color = colors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -366,14 +354,13 @@ fun HomeScreen(
             }
         }
 
-        // Favorites shelf (only real saved favorites)
         if (favoriteTracks.isNotEmpty()) {
             item(key = "fav_title", contentType = "section_title") {
                 Text(
                     text = "Favoritas do momento",
                     style = MaterialTheme.typography.titleLarge,
-                    color = LumePalette.TextPrimary,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp)
+                    color = colors.textPrimary,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 6.dp)
                 )
             }
             itemsIndexed(
@@ -391,29 +378,28 @@ fun HomeScreen(
             }
         }
 
-        // Quick access list of local songs
         item(key = "all_songs_title", contentType = "section_title") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Na sua biblioteca",
                     style = MaterialTheme.typography.titleLarge,
-                    color = LumePalette.TextPrimary
+                    color = colors.textPrimary
                 )
                 IconButton(
                     onClick = onRefresh,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Atualizar biblioteca",
-                        tint = LumePalette.TextSecondary,
-                        modifier = Modifier.size(18.dp)
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -430,48 +416,6 @@ fun HomeScreen(
                 isPlaying = playbackState.isPlaying,
                 onClick = { onPlayTracks(tracks, index) },
                 onMoreClick = { onTrackOptions(track) }
-            )
-        }
-    }
-}
-
-/**
- * Minimal geometric vector of the Lume Player crystal play-triangle + amber waveform mark.
- */
-@Composable
-fun LumeBrandGlyph(
-    accent: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val tri = Path().apply {
-            moveTo(w * 0.14f, h * 0.10f)
-            lineTo(w * 0.90f, h * 0.50f)
-            lineTo(w * 0.14f, h * 0.90f)
-            close()
-        }
-        drawPath(
-            path = tri,
-            color = accent.copy(alpha = 0.22f)
-        )
-        drawPath(
-            path = tri,
-            color = accent,
-            style = Stroke(width = w * 0.09f)
-        )
-        // Inner amber waveform bars
-        val barHeights = floatArrayOf(0.24f, 0.44f, 0.30f)
-        val xs = floatArrayOf(0.32f, 0.46f, 0.60f)
-        for (i in barHeights.indices) {
-            val bh = h * barHeights[i]
-            drawLine(
-                color = LumePalette.AccentBright,
-                start = Offset(w * xs[i], (h - bh) / 2f),
-                end = Offset(w * xs[i], (h + bh) / 2f),
-                strokeWidth = w * 0.085f,
-                cap = StrokeCap.Round
             )
         }
     }

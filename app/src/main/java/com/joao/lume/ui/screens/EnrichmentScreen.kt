@@ -73,7 +73,6 @@ fun EnrichmentScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalDynamicPalette.current
-    BackHandler(onBack = onClose)
 
     Column(
         modifier = modifier

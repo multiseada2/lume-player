@@ -6,38 +6,46 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class ThemeMode(val label: String) {
     DARK("Escuro (AMOLED)"),
-    LIGHT("Claro"),
+    LIGHT("Claro (Papel Quente)"),
     SYSTEM("Automático do sistema")
 }
 
 @Serializable
 enum class AccentPreset(val label: String, val colorHex: Long) {
-    DYNAMIC_ARTWORK("Dinâmica pela capa", 0xFFF2A65A),
-    AMBER("Âmbar Lume", 0xFFF2A65A),
-    EMERALD("Esmeralda", 0xFF34D399),
+    AMBER("Âmbar Lume (Padrão)", 0xFFF3A35B),
+    DYNAMIC_ARTWORK("Dinâmica pela capa", 0xFFF3A35B),
+    CHAMPAGNE("Champagne Quente", 0xFFF5D8B4),
+    EMERALD("Esmeralda", 0xFF67B88A),
     INDIGO("Índigo", 0xFF818CF8),
-    ROSE("Rosa", 0xFFFB7185),
-    CYAN("Ciano", 0xFF38BDF8)
+    ROSE("Rosa", 0xFFFB7185)
 }
 
 @Serializable
-enum class MiniPlayerStyle(val label: String) {
-    FLOATING_GLASS("Flutuante (Liquid Glass)"),
-    COMPACT("Compacto"),
-    DOCKED_BAR("Barra fixa inferior")
+enum class MiniPlayerStyle(val label: String, val description: String = "") {
+    FLOATING_GLASS("Flutuante (Liquid Glass)", "Cápsula de vidro com controles completos"),
+    COMPACT("Compacto", "Barra flutuante enxuta com mais área de lista"),
+    DOCKED_BAR("Barra fixa inferior", "Faixa contínua acima da navegação")
 }
 
 @Serializable
-enum class NowPlayingStyle(val label: String) {
-    IMMERSIVE("Imersivo (Capa grande)"),
-    MINIMAL("Minimalista"),
-    CLASSIC("Clássico")
+enum class NowPlayingStyle(val label: String, val description: String = "") {
+    IMMERSIVE("Imersivo (Atmosfera da capa)", "Iluminação ambiente suave derivada da capa"),
+    MINIMAL("Minimalista (AMOLED puro)", "Fundo sólido de alto contraste sem gradiente"),
+    CLASSIC("Clássico", "Capa quadrada com painel de controles sólido")
 }
 
 @Serializable
 enum class LibraryLayout(val label: String) {
-    LIST("Lista"),
-    GRID("Grade")
+    LIST("Lista compacta"),
+    GRID("Grade de capas")
+}
+
+@Serializable
+enum class SpectrumStyle(val label: String) {
+    BARS("Barras verticais"),
+    WAVEFORM("Waveform linear"),
+    DOTS("Pontos discretos"),
+    OFF("Desligado")
 }
 
 @Serializable
@@ -67,17 +75,30 @@ enum class ExternalOpenBehavior(val label: String) {
 
 @Serializable
 data class LumeSettings(
-    // 5.1 Aparência e personalização
+    // 1. Aparência e personalização
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val accentPreset: AccentPreset = AccentPreset.DYNAMIC_ARTWORK,
+    val accentPreset: AccentPreset = AccentPreset.AMBER,
     val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.FLOATING_GLASS,
     val animationsEnabled: Boolean = true,
-    val glassOpacity: Float = 0.82f,
+    val hapticsEnabled: Boolean = true,
+    val glassOpacity: Float = 0.72f,
     val showArtwork: Boolean = true,
     val nowPlayingStyle: NowPlayingStyle = NowPlayingStyle.IMMERSIVE,
     val libraryLayout: LibraryLayout = LibraryLayout.LIST,
 
-    // 5.2 Reprodução
+    // 2. Spectrum global configurável (V3.1)
+    val spectrumEnabled: Boolean = true,
+    val spectrumStyle: SpectrumStyle = SpectrumStyle.BARS,
+    val spectrumIntensity: Float = 0.75f,
+    val spectrumHeightDp: Int = 26,
+    val spectrumShowInHome: Boolean = true,
+    val spectrumShowInLibrary: Boolean = true,
+    val spectrumShowInSearch: Boolean = false,
+    val spectrumShowInSpotify: Boolean = true,
+    val spectrumShowInYouTubeMusic: Boolean = true,
+    val spectrumShowInNowPlaying: Boolean = true,
+
+    // 3. Reprodução
     val autoPlay: Boolean = true,
     val resumeLastPlayback: Boolean = true,
     val crossfadeDurationSec: Int = 0,
@@ -91,7 +112,7 @@ data class LumeSettings(
     val liveUpdatesEnabled: Boolean = true,
     val audioFocusEnabled: Boolean = true,
 
-    // 5.3 Biblioteca
+    // 4. Biblioteca
     val monitoredFolders: List<String> = emptyList(),
     val ignoredFolders: List<String> = listOf("Notifications", "Ringtones", "Alarms", "WhatsApp Audio"),
     val autoRefreshLibrary: Boolean = true,
@@ -101,10 +122,10 @@ data class LumeSettings(
     val defaultSortOptionName: String = SortOption.TITLE.name,
     val defaultLibrarySectionName: String = "SONGS",
 
-    // 5.4 Serviços e integrações
+    // 5. Serviços e integrações
     val youtubeOpenBehavior: ExternalOpenBehavior = ExternalOpenBehavior.APP_FIRST,
 
-    // 5.6 Privacidade e segurança
+    // 6. Privacidade e segurança
     val savePlaybackHistory: Boolean = true,
     val saveRecentSearches: Boolean = true,
 
@@ -114,4 +135,7 @@ data class LumeSettings(
 ) {
     val defaultSortOption: SortOption
         get() = SortOption.entries.firstOrNull { it.name == defaultSortOptionName } ?: SortOption.TITLE
+
+    val isSpectrumActive: Boolean
+        get() = spectrumEnabled && spectrumStyle != SpectrumStyle.OFF
 }

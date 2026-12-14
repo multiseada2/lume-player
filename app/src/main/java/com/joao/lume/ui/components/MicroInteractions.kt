@@ -445,16 +445,13 @@ fun ArtworkThumbnail(
     val context = androidx.compose.ui.platform.LocalContext.current
 
     Box(
-        modifier = modifier
-            .clip(shape)
-            .background(LumePalette.SurfaceMedium),
+        modifier = modifier.clip(shape),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Rounded.MusicNote,
-            contentDescription = contentDescription,
-            tint = LumePalette.TextTertiary,
-            modifier = Modifier.size(iconSize)
+        LumeArtworkPlaceholder(
+            shape = shape,
+            iconSize = iconSize,
+            modifier = Modifier.fillMaxSize()
         )
         if (showArtwork && model != null) {
             val request = remember(model, decodeSizePx) {
@@ -479,6 +476,7 @@ fun ArtworkThumbnail(
 @Composable
 fun TrackRowSkeleton(modifier: Modifier = Modifier) {
     val reducedMotion = LocalReducedMotion.current
+    val colors = com.joao.lume.ui.theme.LocalLumeColors.current
     val alpha = if (reducedMotion) {
         0.55f
     } else {
@@ -505,7 +503,7 @@ fun TrackRowSkeleton(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .size(54.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(LumePalette.SurfaceHigh.copy(alpha = alpha))
+                .background(colors.surfaceRaised.copy(alpha = alpha))
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -514,7 +512,7 @@ fun TrackRowSkeleton(modifier: Modifier = Modifier) {
                     .fillMaxWidth(0.62f)
                     .height(15.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(LumePalette.SurfaceHigh.copy(alpha = alpha))
+                    .background(colors.surfaceRaised.copy(alpha = alpha))
             )
             Spacer(modifier = Modifier.height(8.dp))
             Box(

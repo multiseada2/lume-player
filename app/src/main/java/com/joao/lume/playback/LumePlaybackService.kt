@@ -41,6 +41,7 @@ import kotlinx.coroutines.withContext
  * - Gapless playback configuration
  * - Reactive settings integration (headset disconnect, Live Updates, volume normalization)
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class LumePlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
@@ -97,14 +98,14 @@ class LumePlaybackService : MediaSessionService() {
             .build()
         mediaSession = session
 
-        // React to live settings changes (normalization, gapless, headset disconnect, Live Updates)
+        // React to live settings changes (autoPlay, normalization, headset disconnect, Live Updates)
         app?.container?.preferencesRepository?.settings?.let { settingsFlow ->
             serviceScope.launch {
                 settingsFlow.collect { settings ->
                     player.setHandleAudioBecomingNoisy(
                         settings.onHeadsetDisconnect == HeadsetDisconnectAction.PAUSE
                     )
-                    player.pauseAtEndOfMediaItems = !settings.gaplessPlayback
+                    player.pauseAtEndOfMediaItems = !settings.autoPlay
                     applyVolumeNormalization(player.audioSessionId, settings.volumeNormalization)
                     if (!settings.liveUpdatesEnabled) {
                         liveUpdateJob?.cancel()
@@ -118,6 +119,7 @@ class LumePlaybackService : MediaSessionService() {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 val normalize = app?.container?.preferencesRepository?.settings?.value?.volumeNormalization ?: false
                 applyVolumeNormalization(audioSessionId, normalize)
+                AudioSpectrumEngine.updateMediaSession(audioSessionId, player.isPlaying)
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -125,6 +127,7 @@ class LumePlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                AudioSpectrumEngine.updateMediaSession(player.audioSessionId, isPlaying)
                 pushLiveUpdateNow(player)
                 if (isPlaying) {
                     startLiveUpdateTicker(player)
@@ -135,6 +138,7 @@ class LumePlaybackService : MediaSessionService() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
+                    AudioSpectrumEngine.updateMediaSession(player.audioSessionId, false)
                     liveUpdateJob?.cancel()
                     if (playbackState == Player.STATE_IDLE) {
                         liveUpdateManager.cancel()
@@ -207,6 +211,7 @@ class LumePlaybackService : MediaSessionService() {
     override fun onDestroy() {
         liveUpdateJob?.cancel()
         liveUpdateManager.cancel()
+        AudioSpectrumEngine.release()
         serviceScope.cancel()
         try {
             loudnessEnhancer?.release()

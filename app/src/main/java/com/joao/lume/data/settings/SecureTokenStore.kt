@@ -23,16 +23,15 @@ class SecureTokenStore(context: Context) {
         Context.MODE_PRIVATE
     )
 
-    fun putSecret(key: String, value: String) {
+    fun putSecret(key: String, value: String): Boolean {
         val trimmed = value.trim()
         if (trimmed.isEmpty()) {
             removeSecret(key)
-            return
+            return true
         }
-        val encrypted = encrypt(trimmed)
-        if (encrypted != null) {
-            prefs.edit().putString(key, encrypted).apply()
-        }
+        val encrypted = encrypt(trimmed) ?: return false
+        prefs.edit().putString(key, encrypted).apply()
+        return true
     }
 
     fun getSecret(key: String): String {

@@ -47,8 +47,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
 import java.io.File
+import java.net.URLEncoder
 
 enum class LibrarySection(val label: String) {
     SONGS("Músicas"),
@@ -74,6 +78,13 @@ data class ArtworkSearchSession(
     val forArtist: Boolean,
     val filePrefix: String,
     val directApplyTracks: List<Track> = emptyList()
+)
+
+data class ServiceCredentialStatus(
+    val hasSpotifyClientId: Boolean = false,
+    val hasYouTubeApiKey: Boolean = false,
+    val hasGoogleCseApiKey: Boolean = false,
+    val hasGoogleCseCx: Boolean = false
 )
 
 sealed interface SystemActionEvent {
@@ -132,13 +143,23 @@ class LumeViewModel(
     private val _isLoadingYoutubePlaylist = MutableStateFlow(false)
     val isLoadingYoutubePlaylist: StateFlow<Boolean> = _isLoadingYoutubePlaylist.asStateFlow()
 
+    private val _spotifySearchResults = MutableStateFlow<List<ExternalMusicItem>>(emptyList())
+    val spotifySearchResults: StateFlow<List<ExternalMusicItem>> = _spotifySearchResults.asStateFlow()
+
+    private val _isSpotifySearching = MutableStateFlow(false)
+    val isSpotifySearching: StateFlow<Boolean> = _isSpotifySearching.asStateFlow()
+
     private val _storageUsage = MutableStateFlow(StorageUsageSnapshot())
     val storageUsage: StateFlow<StorageUsageSnapshot> = _storageUsage.asStateFlow()
 
     private val _sortOption = MutableStateFlow(preferencesRepository.settings.value.defaultSortOption)
     val sortOption: StateFlow<SortOption> = _sortOption.asStateFlow()
 
-    private val _selectedLibrarySection = MutableStateFlow(LibrarySection.SONGS)
+    private val _selectedLibrarySection = MutableStateFlow(
+        LibrarySection.entries.firstOrNull {
+            it.name == preferencesRepository.settings.value.defaultLibrarySectionName
+        } ?: LibrarySection.SONGS
+    )
     val selectedLibrarySection: StateFlow<LibrarySection> = _selectedLibrarySection.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
@@ -153,14 +174,39 @@ class LumeViewModel(
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    private val _isNowPlayingOpen = MutableStateFlow(false)
-    val isNowPlayingOpen: StateFlow<Boolean> = _isNowPlayingOpen.asStateFlow()
+    // Authoritative V3.1 Navigation & Overlay Back-Stack State
+    private val _navState = MutableStateFlow(LumeNavigationState())
+    val navState: StateFlow<LumeNavigationState> = _navState.asStateFlow()
 
-    private val _isEnrichmentOpen = MutableStateFlow(false)
-    val isEnrichmentOpen: StateFlow<Boolean> = _isEnrichmentOpen.asStateFlow()
+    val isNowPlayingOpen: StateFlow<Boolean> = _navState
+        .map { it.isNowPlayingOpen }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private val _isSettingsOpen = MutableStateFlow(false)
-    val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
+    val isEnrichmentOpen: StateFlow<Boolean> = _navState
+        .map { it.isEnrichmentOpen }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val isSettingsOpen: StateFlow<Boolean> = _navState
+        .map { it.isSettingsOpen }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val activeSettingsCategoryName: StateFlow<String?> = _navState
+        .map { it.activeSettingsCategoryName }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    // Credential presence & live API test diagnostics (never exposes raw secrets)
+    private val _credentialStatus = MutableStateFlow(readCredentialStatus())
+    val credentialStatus: StateFlow<ServiceCredentialStatus> = _credentialStatus.asStateFlow()
+
+    private val _apiTestResults = MutableStateFlow<Map<String, String>>(emptyMap())
+    val apiTestResults: StateFlow<Map<String, String>> = _apiTestResults.asStateFlow()
+
+    private val _isTestingApi = MutableStateFlow(false)
+    val isTestingApi: StateFlow<Boolean> = _isTestingApi.asStateFlow()
 
     // Metadata Editor & Artwork Search states
     private val _editorTracks = MutableStateFlow<List<Track>>(emptyList())
@@ -321,34 +367,180 @@ class LumeViewModel(
         }
     }
 
+    fun selectTab(index: Int, tabCount: Int) {
+        _navState.update { it.selectTab(index, tabCount) }
+    }
+
     fun openNowPlaying() {
-        if (playbackState.value.currentTrack != null) _isNowPlayingOpen.value = true
+        if (playbackState.value.currentTrack != null) {
+            _navState.update { it.copy(isNowPlayingOpen = true) }
+        }
     }
 
     fun closeNowPlaying() {
-        _isNowPlayingOpen.value = false
+        _navState.update { it.copy(isNowPlayingOpen = false) }
     }
 
-    fun openSettings() {
+    fun openSettings(categoryName: String? = null) {
         _youtubeStatus.value = youtubeMusicProvider.currentStatus()
-        _isSettingsOpen.value = true
+        _credentialStatus.value = readCredentialStatus()
+        _navState.update { it.openSettings(categoryName) }
+    }
+
+    fun selectSettingsCategory(categoryName: String?) {
+        _navState.update { it.selectSettingsCategory(categoryName) }
+    }
+
+    fun navigateBackInSettings() {
+        val current = _navState.value
+        if (current.activeSettingsCategoryName != null) {
+            _navState.update { it.selectSettingsCategory(null) }
+        } else {
+            _navState.update { it.closeSettingsCompletely() }
+        }
     }
 
     fun closeSettings() {
-        _isSettingsOpen.value = false
+        _navState.update { it.closeSettingsCompletely() }
+    }
+
+    /**
+     * Authoritative overlay back handler shared by system Back gesture/button and top-bar Back arrows.
+     */
+    fun handleOverlayBack(): Boolean {
+        val current = _navState.value
+        val (next, consumed) = current.handleBackPress()
+        if (!consumed) return false
+
+        if (current.isArtworkSearchOpen && !next.isArtworkSearchOpen) {
+            _artworkSearchSession.value = null
+        } else if (current.isMetadataEditorOpen && !next.isMetadataEditorOpen) {
+            _editorTracks.value = emptyList()
+            _editorPendingCoverPath.value = null
+            _editorPendingArtistImagePath.value = null
+        } else if (current.isEnrichmentOpen && !next.isEnrichmentOpen) {
+            enrichmentCoordinator.cancelActiveTask()
+        }
+        _navState.value = next
+        return true
     }
 
     fun updateSettings(transform: (LumeSettings) -> LumeSettings) {
         preferencesRepository.update(transform)
-        _sortOption.value = preferencesRepository.settings.value.defaultSortOption
+        val updated = preferencesRepository.settings.value
+        _sortOption.value = updated.defaultSortOption
         _youtubeStatus.value = youtubeMusicProvider.currentStatus()
     }
 
+    fun resetSettingsToDefaults() {
+        preferencesRepository.resetToDefaults()
+        val reset = preferencesRepository.settings.value
+        _sortOption.value = reset.defaultSortOption
+        _selectedLibrarySection.value = LibrarySection.SONGS
+        _youtubeStatus.value = youtubeMusicProvider.currentStatus()
+        showToast("Configurações restauradas para o padrão Lume 3.1")
+    }
+
+    private fun readCredentialStatus(): ServiceCredentialStatus {
+        return ServiceCredentialStatus(
+            hasSpotifyClientId = tokenStore.getSpotifyClientId().isNotBlank(),
+            hasYouTubeApiKey = tokenStore.getYouTubeApiKey().isNotBlank(),
+            hasGoogleCseApiKey = tokenStore.getGoogleCseApiKey().isNotBlank(),
+            hasGoogleCseCx = tokenStore.getGoogleCseCx().isNotBlank()
+        )
+    }
+
     fun saveEncryptedSecret(key: String, value: String) {
-        tokenStore.putSecret(key, value)
+        val ok = tokenStore.putSecret(key, value)
         spotifyController.refreshEnvironmentStatus()
         _youtubeStatus.value = youtubeMusicProvider.currentStatus()
-        showToast("Credencial salva criptografada (Android Keystore)")
+        _credentialStatus.value = readCredentialStatus()
+        if (ok) {
+            showToast("Credencial salva criptografada (Android Keystore)")
+        } else {
+            showToast("Erro ao criptografar no Android Keystore. Verifique o bloqueio de tela do aparelho.")
+        }
+    }
+
+    fun removeEncryptedSecret(key: String, label: String) {
+        tokenStore.removeSecret(key)
+        spotifyController.refreshEnvironmentStatus()
+        _youtubeStatus.value = youtubeMusicProvider.currentStatus()
+        _credentialStatus.value = readCredentialStatus()
+        _apiTestResults.update { it - key }
+        showToast("$label removida")
+    }
+
+    fun testYouTubeApiKey() {
+        viewModelScope.launch {
+            val apiKey = tokenStore.getYouTubeApiKey()
+            if (apiKey.isBlank()) {
+                _apiTestResults.update { it + ("youtube" to "Pendente: salve uma YouTube Data API v3 Key antes de testar.") }
+                return@launch
+            }
+            _isTestingApi.value = true
+            val resultMsg = withContext(Dispatchers.IO) {
+                try {
+                    val url = "https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=${URLEncoder.encode(apiKey, "UTF-8")}"
+                    val req = Request.Builder().url(url).header("User-Agent", "LumePlayer/3.1 (Android)").build()
+                    container.okHttpClient.newCall(req).execute().use { resp ->
+                        when (resp.code) {
+                            200 -> "OK (HTTP 200): YouTube Data API v3 respondeu corretamente."
+                            400 -> "Chave inválida (HTTP 400): confira se copiou a API Key completa sem espaços."
+                            403 -> "Acesso negado ou cota excedida (HTTP 403): verifique se a YouTube Data API v3 está ativada no Google Cloud."
+                            else -> "Resposta inesperada (HTTP ${resp.code})."
+                        }
+                    }
+                } catch (_: Throwable) {
+                    "Sem conexão ou timeout ao contactar a API do YouTube."
+                }
+            }
+            _apiTestResults.update { it + ("youtube" to resultMsg) }
+            _isTestingApi.value = false
+        }
+    }
+
+    fun testGoogleCseCredentials() {
+        viewModelScope.launch {
+            val apiKey = tokenStore.getGoogleCseApiKey()
+            val cx = tokenStore.getGoogleCseCx()
+            if (apiKey.isBlank() || cx.isBlank()) {
+                _apiTestResults.update { it + ("google_cse" to "Pendente: informe tanto a API Key quanto o Search Engine ID (cx).") }
+                return@launch
+            }
+            _isTestingApi.value = true
+            val resultMsg = withContext(Dispatchers.IO) {
+                try {
+                    val url = "https://www.googleapis.com/customsearch/v1?searchType=image&num=1&q=album+cover" +
+                        "&key=${URLEncoder.encode(apiKey, "UTF-8")}&cx=${URLEncoder.encode(cx, "UTF-8")}"
+                    val req = Request.Builder().url(url).header("User-Agent", "LumePlayer/3.1 (Android)").build()
+                    container.okHttpClient.newCall(req).execute().use { resp ->
+                        when (resp.code) {
+                            200 -> "OK (HTTP 200): Google Programmable Search (Imagens) funcionando."
+                            400 -> "Parâmetro inválido (HTTP 400): confira a API Key e o Search Engine ID (cx)."
+                            403 -> "Cota excedida ou API desativada (HTTP 403): ative Custom Search API no Google Cloud."
+                            429 -> "Limite diário atingido (HTTP 429). iTunes e Cover Art Archive continuam disponíveis."
+                            else -> "Resposta inesperada (HTTP ${resp.code})."
+                        }
+                    }
+                } catch (_: Throwable) {
+                    "Falha de rede ao testar Google Programmable Search."
+                }
+            }
+            _apiTestResults.update { it + ("google_cse" to resultMsg) }
+            _isTestingApi.value = false
+        }
+    }
+
+    fun testSpotifyConfiguration() {
+        spotifyController.refreshEnvironmentStatus()
+        val st = spotifyController.status.value
+        val msg = when {
+            !st.isClientIdConfigured -> "Client ID pendente: crie um app em developer.spotify.com/dashboard com Redirect URI lume://spotify-callback."
+            st.isOAuthAuthenticated -> "OK: OAuth 2.0 PKCE autenticado. Busca na Web API ativa."
+            else -> "Client ID salvo! Toque em Conectar para autorizar via OAuth 2.0 PKCE (Redirect URI: lume://spotify-callback)."
+        }
+        _apiTestResults.update { it + ("spotify" to msg) }
     }
 
     // Metadata Editor & Artwork Search
@@ -357,12 +549,14 @@ class LumeViewModel(
         _editorTracks.value = tracks
         _editorPendingCoverPath.value = null
         _editorPendingArtistImagePath.value = null
+        _navState.update { it.copy(isMetadataEditorOpen = true) }
     }
 
     fun closeMetadataEditor() {
         _editorTracks.value = emptyList()
         _editorPendingCoverPath.value = null
         _editorPendingArtistImagePath.value = null
+        _navState.update { it.copy(isMetadataEditorOpen = false) }
     }
 
     fun openArtworkSearch(
@@ -384,15 +578,18 @@ class LumeViewModel(
             filePrefix = prefix,
             directApplyTracks = directApplyTracks
         )
+        _navState.update { it.copy(isArtworkSearchOpen = true) }
     }
 
     fun closeArtworkSearch() {
         _artworkSearchSession.value = null
+        _navState.update { it.copy(isArtworkSearchOpen = false) }
     }
 
     fun onArtworkSelectedFromSearch(savedFilePath: String) {
         val session = _artworkSearchSession.value
         _artworkSearchSession.value = null
+        _navState.update { it.copy(isArtworkSearchOpen = false) }
         if (session == null) return
 
         if (session.directApplyTracks.isNotEmpty()) {
@@ -815,12 +1012,12 @@ class LumeViewModel(
     // Enrichment Wizard
     fun openEnrichmentWizard() {
         enrichmentCoordinator.resetToOverview(allTracks.value)
-        _isEnrichmentOpen.value = true
+        _navState.update { it.copy(isEnrichmentOpen = true) }
     }
 
     fun closeEnrichmentWizard() {
         enrichmentCoordinator.cancelActiveTask()
-        _isEnrichmentOpen.value = false
+        _navState.update { it.copy(isEnrichmentOpen = false) }
     }
 
     fun startEnrichmentSearch() = enrichmentCoordinator.startSearch(allTracks.value)
@@ -919,7 +1116,30 @@ class LumeViewModel(
         if (!silent) showToast("Status dos serviços atualizado")
     }
 
-    fun requestSpotifyConnect() = spotifyController.requestConnect()
+    fun requestSpotifyConnect() {
+        if (tokenStore.getSpotifyClientId().isBlank()) {
+            showToast("Configure seu Spotify Client ID em Configurações > Serviços antes de conectar.")
+            return
+        }
+        spotifyController.requestConnect()
+    }
+
+    fun searchSpotify(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            _isSpotifySearching.value = true
+            _spotifySearchResults.value = container.musicHub.spotifyProvider.search(clean)
+            _isSpotifySearching.value = false
+            if (_spotifySearchResults.value.isEmpty() && !spotifyController.status.value.isOAuthAuthenticated) {
+                showToast("Conecte o Spotify via OAuth PKCE para buscar na Web API, ou abra a busca no app oficial.")
+            }
+        }
+    }
+
+    fun openSpotifyUrl(url: String) {
+        spotifyController.openSpotifyUrl(url)
+    }
 
     fun handleSpotifyOAuthCallback(callbackUri: String) {
         viewModelScope.launch {

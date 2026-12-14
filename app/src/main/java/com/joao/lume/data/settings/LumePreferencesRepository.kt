@@ -50,6 +50,15 @@ class LumePreferencesRepository(context: Context) {
         }
     }
 
+    fun resetToDefaults() {
+        update { current ->
+            LumeSettings(
+                lastPlayedTrackId = current.lastPlayedTrackId,
+                lastPlayedPositionMs = current.lastPlayedPositionMs
+            )
+        }
+    }
+
     fun saveLastPlaybackPosition(trackId: String?, positionMs: Long) {
         if (!_settings.value.resumeLastPlayback) return
         update {

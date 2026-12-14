@@ -102,6 +102,8 @@ fun LumeAppRoot(
         val youtubeSearchResults by viewModel.youtubeSearchResults.collectAsStateWithLifecycle()
         val youtubeSavedLinks by viewModel.youtubeSavedLinks.collectAsStateWithLifecycle()
         val isYoutubeSearching by viewModel.isYoutubeSearching.collectAsStateWithLifecycle()
+        val youtubeActivePlaylist by viewModel.youtubeActivePlaylist.collectAsStateWithLifecycle()
+        val isLoadingYoutubePlaylist by viewModel.isLoadingYoutubePlaylist.collectAsStateWithLifecycle()
         val storageUsage by viewModel.storageUsage.collectAsStateWithLifecycle()
         val sleepTimerRemainingMs by viewModel.sleepTimerRemainingMs.collectAsStateWithLifecycle()
         val auditSummary by viewModel.auditSummary.collectAsStateWithLifecycle()
@@ -294,7 +296,8 @@ fun LumeAppRoot(
                         onSetPlaybackSpeed = viewModel::setPlaybackSpeed,
                         onRemoveFromQueue = viewModel::removeFromQueue,
                         onMoveQueueItem = viewModel::moveQueueItem,
-                        onSkipToQueueIndex = viewModel::skipToQueueIndex
+                        onSkipToQueueIndex = viewModel::skipToQueueIndex,
+                        onTrackOptions = { selectedTrackForOptions = it }
                     )
                 } else {
                     Box(
@@ -328,6 +331,10 @@ fun LumeAppRoot(
                                     onTrackOptions = { selectedTrackForOptions = it },
                                     onOpenEnrichment = viewModel::openEnrichmentWizard,
                                     onOpenSettings = viewModel::openSettings,
+                                    onOpenLibraryRecents = {
+                                        viewModel.setLibrarySection(LibrarySection.RECENTS)
+                                        scope.launch { pagerState.animateScrollToPage(LumeTab.LIBRARY.ordinal) }
+                                    },
                                     onRefresh = viewModel::refreshLibrary
                                 )
 
@@ -364,34 +371,38 @@ fun LumeAppRoot(
                                     topInset = topInset,
                                     bottomInset = contentBottomPadding,
                                     onRefreshStatus = { viewModel.refreshSpotifyStatus(silent = false) },
-                                    onRequestConnect = viewModel::requestSpotifyConnect
+                                    onRequestConnect = viewModel::requestSpotifyConnect,
+                                    onDisconnect = viewModel::disconnectSpotify,
+                                    onOpenSpotifyApp = viewModel::openSpotifyApp
                                 )
 
-                                LumeTab.YOUTUBE_MUSIC -> {
-                                    val ytmPositionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
-                                    YouTubeMusicScreen(
-                                        status = youtubeStatus,
-                                        playbackState = playbackState,
-                                        currentPositionMs = ytmPositionMs,
-                                        searchResults = youtubeSearchResults,
-                                        savedLinks = youtubeSavedLinks,
-                                        localTracks = allTracks,
-                                        isSearching = isYoutubeSearching,
-                                        topInset = topInset,
-                                        bottomInset = contentBottomPadding,
-                                        onOpenYouTubeMusicApp = viewModel::openYouTubeMusicApp,
-                                        onSearch = viewModel::searchYouTubeMusic,
-                                        onSearchInOfficialApp = viewModel::openYouTubeMusicSearch,
-                                        onOpenExternalUrl = viewModel::openYouTubeMusicUrl,
-                                        onSaveLink = viewModel::saveYouTubeMusicLink,
-                                        onRemoveSavedLink = viewModel::removeYouTubeMusicLink,
-                                        onOpenExternalItemOptions = { selectedExternalForOptions = it },
-                                        onTogglePlayPause = viewModel::togglePlayPause,
-                                        onSkipPrevious = viewModel::skipPrevious,
-                                        onSkipNext = viewModel::skipNext,
-                                        onOpenNowPlaying = viewModel::openNowPlaying
-                                    )
-                                }
+                                LumeTab.YOUTUBE_MUSIC -> YouTubeMusicScreen(
+                                    status = youtubeStatus,
+                                    playbackState = playbackState,
+                                    positionMsFlow = viewModel.playbackPositionMs,
+                                    searchResults = youtubeSearchResults,
+                                    savedLinks = youtubeSavedLinks,
+                                    localTracks = allTracks,
+                                    isSearching = isYoutubeSearching,
+                                    activePlaylist = youtubeActivePlaylist,
+                                    isLoadingPlaylist = isLoadingYoutubePlaylist,
+                                    topInset = topInset,
+                                    bottomInset = contentBottomPadding,
+                                    onOpenYouTubeMusicApp = viewModel::openYouTubeMusicApp,
+                                    onSearch = viewModel::searchYouTubeMusic,
+                                    onSearchInOfficialApp = viewModel::openYouTubeMusicSearch,
+                                    onOpenExternalUrl = viewModel::openYouTubeMusicUrl,
+                                    onSaveLink = viewModel::saveYouTubeMusicLink,
+                                    onRemoveSavedLink = viewModel::removeYouTubeMusicLink,
+                                    onOpenPlaylist = viewModel::openYouTubePlaylist,
+                                    onLoadMorePlaylist = viewModel::loadMoreYouTubePlaylistItems,
+                                    onClosePlaylist = viewModel::closeYouTubePlaylist,
+                                    onOpenExternalItemOptions = { selectedExternalForOptions = it },
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipPrevious = viewModel::skipPrevious,
+                                    onSkipNext = viewModel::skipNext,
+                                    onOpenNowPlaying = viewModel::openNowPlaying
+                                )
 
                                 LumeTab.SEARCH -> SearchScreen(
                                     query = searchQuery,
@@ -449,6 +460,7 @@ fun LumeAppRoot(
                                     animatedVisibilityScope = this@AnimatedContent,
                                     onExpand = viewModel::openNowPlaying,
                                     onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipPrevious = viewModel::skipPrevious,
                                     onSkipNext = viewModel::skipNext
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))

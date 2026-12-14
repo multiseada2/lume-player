@@ -1,6 +1,8 @@
 package com.joao.lume.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,9 +38,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.joao.lume.data.enrichment.LibraryAuditSummary
 import com.joao.lume.data.repository.LibraryLoadState
 import com.joao.lume.domain.model.PlaybackState
@@ -66,6 +75,7 @@ fun HomeScreen(
     onTrackOptions: (Track) -> Unit,
     onOpenEnrichment: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenLibraryRecents: () -> Unit = {},
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -86,6 +96,7 @@ fun HomeScreen(
             .background(LumePalette.PureBlack),
         contentPadding = PaddingValues(top = topInset + 12.dp, bottom = bottomInset)
     ) {
+        // Brand overline + contextual greeting + settings & amber shuffle circle
         item(key = "home_header", contentType = "header") {
             Row(
                 modifier = Modifier
@@ -95,12 +106,29 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        LumeBrandGlyph(
+                            accent = palette.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "LUME PLAYER",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.8.sp,
+                            color = palette.accent
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = greeting,
                         style = MaterialTheme.typography.displaySmall,
                         color = LumePalette.TextPrimary
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     val subtitle = when {
                         loadState == LibraryLoadState.SCANNING -> "Lendo sua biblioteca local..."
                         tracks.isEmpty() -> "Nenhuma faixa local encontrada"
@@ -108,33 +136,33 @@ fun HomeScreen(
                     }
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = LumePalette.TextSecondary
                     )
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onOpenSettings) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(LumePalette.SurfaceLow)
+                    ) {
                         Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Rounded.Settings,
+                            imageVector = Icons.Rounded.Settings,
                             contentDescription = "Configurações",
-                            tint = LumePalette.TextPrimary
+                            tint = LumePalette.TextPrimary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     if (tracks.isNotEmpty()) {
-                        IconButton(onClick = onRefresh) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Atualizar biblioteca",
-                                tint = LumePalette.TextSecondary
-                            )
-                        }
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(palette.accent)
                                 .clickable(
@@ -147,7 +175,7 @@ fun HomeScreen(
                                 imageVector = Icons.Rounded.Shuffle,
                                 contentDescription = "Tocar aleatório",
                                 tint = palette.onAccent,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
@@ -167,7 +195,11 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 32.dp),
+                        .padding(horizontal = 20.dp, vertical = 32.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(LumePalette.SurfaceLow)
+                        .border(1.dp, LumePalette.Hairline, RoundedCornerShape(20.dp))
+                        .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
@@ -181,6 +213,8 @@ fun HomeScreen(
                         color = LumePalette.TextSecondary
                     )
                     OutlinedButton(onClick = onRefresh) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text("Tentar novamente")
                     }
                 }
@@ -193,7 +227,11 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 40.dp),
+                        .padding(horizontal = 20.dp, vertical = 28.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(LumePalette.SurfaceLow)
+                        .border(1.dp, LumePalette.Hairline, RoundedCornerShape(22.dp))
+                        .padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
@@ -221,15 +259,16 @@ fun HomeScreen(
             return@LazyColumn
         }
 
-        // Metadata enrichment prompt (flat dark neutral surface — NO glass on content!)
+        // Metadata enrichment prompt (flat dark neutral surface)
         if (auditSummary.affectedTrackCount > 0) {
             item(key = "enrichment_prompt", contentType = "banner") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(LumePalette.SurfaceLow)
+                        .border(1.dp, LumePalette.Hairline, RoundedCornerShape(18.dp))
                         .clickable(onClick = onOpenEnrichment)
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -258,15 +297,31 @@ fun HomeScreen(
             }
         }
 
-        // Recent / Recently Added horizontal cover shelf
+        // Recent / Recently Added horizontal cover shelf with amber "Ver tudo"
         if (recentOrAdded.isNotEmpty()) {
             item(key = "recent_title", contentType = "section_title") {
-                Text(
-                    text = recentShelfTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = LumePalette.TextPrimary,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = recentShelfTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = LumePalette.TextPrimary
+                    )
+                    Text(
+                        text = "Ver tudo",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenLibraryRecents)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
             }
             item(key = "recent_row", contentType = "horizontal_shelf") {
                 LazyRow(
@@ -280,15 +335,15 @@ fun HomeScreen(
                     ) { index, track ->
                         Column(
                             modifier = Modifier
-                                .width(138.dp)
+                                .width(142.dp)
                                 .clickable { onPlayTracks(recentOrAdded, index) }
                         ) {
                             ArtworkThumbnail(
                                 model = track.effectiveArtworkModel,
                                 contentDescription = "Capa de ${track.displayTitle}",
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 iconSize = 36.dp,
-                                modifier = Modifier.size(138.dp)
+                                modifier = Modifier.size(142.dp)
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
@@ -311,18 +366,18 @@ fun HomeScreen(
             }
         }
 
-        // Favorites shelf (only if user has saved real favorites)
+        // Favorites shelf (only real saved favorites)
         if (favoriteTracks.isNotEmpty()) {
             item(key = "fav_title", contentType = "section_title") {
                 Text(
-                    text = "Suas favoritas",
+                    text = "Favoritas do momento",
                     style = MaterialTheme.typography.titleLarge,
                     color = LumePalette.TextPrimary,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp)
                 )
             }
             itemsIndexed(
-                items = favoriteTracks.take(5),
+                items = favoriteTracks.take(6),
                 key = { _, item -> "home_fav_${item.id}" },
                 contentType = { _, _ -> "track_row" }
             ) { index, track ->
@@ -338,12 +393,30 @@ fun HomeScreen(
 
         // Quick access list of local songs
         item(key = "all_songs_title", contentType = "section_title") {
-            Text(
-                text = "Na sua biblioteca",
-                style = MaterialTheme.typography.titleLarge,
-                color = LumePalette.TextPrimary,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Na sua biblioteca",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = LumePalette.TextPrimary
+                )
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Atualizar biblioteca",
+                        tint = LumePalette.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
 
         itemsIndexed(
@@ -357,6 +430,48 @@ fun HomeScreen(
                 isPlaying = playbackState.isPlaying,
                 onClick = { onPlayTracks(tracks, index) },
                 onMoreClick = { onTrackOptions(track) }
+            )
+        }
+    }
+}
+
+/**
+ * Minimal geometric vector of the Lume Player crystal play-triangle + amber waveform mark.
+ */
+@Composable
+fun LumeBrandGlyph(
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val tri = Path().apply {
+            moveTo(w * 0.14f, h * 0.10f)
+            lineTo(w * 0.90f, h * 0.50f)
+            lineTo(w * 0.14f, h * 0.90f)
+            close()
+        }
+        drawPath(
+            path = tri,
+            color = accent.copy(alpha = 0.22f)
+        )
+        drawPath(
+            path = tri,
+            color = accent,
+            style = Stroke(width = w * 0.09f)
+        )
+        // Inner amber waveform bars
+        val barHeights = floatArrayOf(0.24f, 0.44f, 0.30f)
+        val xs = floatArrayOf(0.32f, 0.46f, 0.60f)
+        for (i in barHeights.indices) {
+            val bh = h * barHeights[i]
+            drawLine(
+                color = LumePalette.AccentBright,
+                start = Offset(w * xs[i], (h - bh) / 2f),
+                end = Offset(w * xs[i], (h + bh) / 2f),
+                strokeWidth = w * 0.085f,
+                cap = StrokeCap.Round
             )
         }
     }

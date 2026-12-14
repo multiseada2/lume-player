@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -31,15 +32,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,13 +62,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.joao.lume.domain.model.PlaybackState
 import com.joao.lume.domain.model.RepeatMode
 import com.joao.lume.domain.model.Track
@@ -78,7 +85,6 @@ import com.joao.lume.ui.glass.liquidGlass
 import com.joao.lume.ui.theme.LocalDynamicPalette
 import com.joao.lume.ui.theme.LocalReducedMotion
 import com.joao.lume.ui.theme.LumePalette
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
@@ -86,12 +92,13 @@ import kotlinx.coroutines.launch
 private val PlaybackSpeedSteps = listOf(0.75f, 1.0f, 1.25f, 1.5f)
 
 /**
- * Full-screen "Tocando agora" experience:
- * - Dynamic animated mesh gradient synchronized with the active cover's Palette (60-30-10)
- * - Shared-element artwork transition from the floating mini-player
- * - Interruptible vertical drag-to-dismiss gesture + system Back support
- * - Liquid Glass floating transport pill & action controls (Haze + AGSL over mesh background)
- * - Editable queue sheet (swipe to remove, move up/down to reorder, tap to jump)
+ * Full-screen "NOW PLAYING" experience for Lume 3.0:
+ * - Subtle amber radial halo behind large rounded album artwork
+ * - Top bar with chevron-down, "NOW PLAYING / Lume Player", track options & queue trigger
+ * - Bold track title, "Artist • Album" + audio quality badge, amber favorite burst button
+ * - Thick amber scrubber with isolated 250ms recomposition scope
+ * - Liquid Glass floating transport pill with glowing amber Play/Pause
+ * - Honest bottom row showing real local Media3 engine, playback speed, and editable queue
  */
 @Composable
 fun NowPlayingScreen(
@@ -111,6 +118,7 @@ fun NowPlayingScreen(
     onRemoveFromQueue: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onSkipToQueueIndex: (Int) -> Unit,
+    onTrackOptions: (Track) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val track = playbackState.currentTrack
@@ -131,13 +139,25 @@ fun NowPlayingScreen(
     BackHandler(onBack = onDismiss)
 
     val coverScale by animateFloatAsState(
-        targetValue = if (playbackState.isPlaying) 1f else 0.93f,
+        targetValue = if (playbackState.isPlaying) 1f else 0.94f,
         animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = 0.72f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "coverAliveScale"
     )
+
+    val formatBadge = remember(track.mimeType, track.filePath) {
+        val ext = track.filePath?.substringAfterLast('.', "")?.uppercase().orEmpty()
+        when {
+            ext == "FLAC" || track.mimeType?.contains("flac", ignoreCase = true) == true -> "FLAC"
+            ext == "WAV" -> "WAV"
+            ext == "MP3" -> "MP3"
+            ext == "M4A" || ext == "AAC" -> "AAC"
+            ext == "OGG" || ext == "OPUS" -> "OGG"
+            else -> "HQ"
+        }
+    }
 
     Box(
         modifier = modifier
@@ -169,7 +189,6 @@ fun NowPlayingScreen(
                 )
             }
     ) {
-        // Dynamic animated cover mesh backdrop marked as Haze source for the glass controls
         DynamicMeshBackground(
             palette = palette,
             isPlaying = playbackState.isPlaying,
@@ -183,10 +202,10 @@ fun NowPlayingScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .padding(horizontal = 24.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top dismiss handle & context bar
+            // Top bar: chevron-down, "NOW PLAYING / Lume Player", more options & queue
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -206,55 +225,83 @@ fun NowPlayingScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Tocando agora",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LumePalette.TextPrimary.copy(alpha = 0.85f)
+                        text = "NOW PLAYING",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.6.sp,
+                        color = LumePalette.TextSecondary
                     )
                     Text(
-                        text = track.displayAlbum,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LumePalette.TextSecondary,
+                        text = "Lume Player",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LumePalette.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Balanced spacer matching left IconButton width
-                Spacer(modifier = Modifier.size(48.dp))
+                IconButton(onClick = { onTrackOptions(track) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = "Opções da faixa",
+                        tint = LumePalette.TextPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.weight(0.6f))
+            Spacer(modifier = Modifier.weight(0.55f))
 
-            // Hero Album Artwork with shared-element transition & play/pause living scale
-            with(sharedTransitionScope) {
-                ArtworkThumbnail(
-                    model = track.effectiveArtworkModel,
-                    contentDescription = "Capa de ${track.displayTitle}",
-                    shape = RoundedCornerShape(26.dp),
-                    iconSize = 72.dp,
+            // Hero Album Artwork with soft amber radial halo behind it
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.88f)
+                        .fillMaxWidth(0.96f)
                         .aspectRatio(1f)
-                        .graphicsLayer {
-                            scaleX = coverScale
-                            scaleY = coverScale
-                        }
-                        .shadow(
-                            elevation = 28.dp,
-                            shape = RoundedCornerShape(26.dp),
-                            ambientColor = palette.ambientPrimary,
-                            spotColor = Color.Black
-                        )
-                        .sharedElement(
-                            sharedContentState = rememberSharedContentState(key = "artwork_${track.id}"),
-                            animatedVisibilityScope = animatedVisibilityScope
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    palette.accent.copy(alpha = 0.28f),
+                                    palette.ambientPrimary.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                )
+                            )
                         )
                 )
+
+                with(sharedTransitionScope) {
+                    ArtworkThumbnail(
+                        model = track.effectiveArtworkModel,
+                        contentDescription = "Capa de ${track.displayTitle}",
+                        shape = RoundedCornerShape(26.dp),
+                        iconSize = 72.dp,
+                        modifier = Modifier
+                            .fillMaxWidth(0.86f)
+                            .aspectRatio(1f)
+                            .graphicsLayer {
+                                scaleX = coverScale
+                                scaleY = coverScale
+                            }
+                            .shadow(
+                                elevation = 26.dp,
+                                shape = RoundedCornerShape(26.dp),
+                                ambientColor = palette.accent.copy(alpha = 0.45f),
+                                spotColor = Color.Black
+                            )
+                            .sharedElement(
+                                sharedContentState = rememberSharedContentState(key = "artwork_${track.id}"),
+                                animatedVisibilityScope = animatedVisibilityScope
+                            )
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.weight(0.7f))
+            Spacer(modifier = Modifier.weight(0.65f))
 
-            // Track title, artist, and favorite burst button
+            // Track title, "Artist • Album" + format badge, and amber favorite heart
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -263,19 +310,40 @@ fun NowPlayingScreen(
                     Text(
                         text = track.displayTitle,
                         style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
                         color = LumePalette.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = track.displayArtist,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = LumePalette.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "${track.displayArtist} • ${track.displayAlbum}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LumePalette.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = formatBadge,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp,
+                            color = palette.accent,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.accent.copy(alpha = 0.14f))
+                                .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 FavoriteBurstButton(
                     isFavorite = track.isFavorite,
@@ -284,9 +352,9 @@ fun NowPlayingScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Interactive thickening scrubber + rolling tabular digits (isolated 250ms recomposition scope)
+            // Interactive amber scrubber (isolated 250ms recomposition scope)
             LiveNowPlayingScrubber(
                 positionMsFlow = positionMsFlow,
                 durationMs = playbackState.durationMs,
@@ -296,7 +364,7 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Floating Liquid Glass Transport Control Pill (Haze + AGSL rim refraction)
+            // Floating Liquid Glass Transport Control Pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -306,7 +374,7 @@ fun NowPlayingScreen(
                         cornerRadius = 999.dp,
                         accentTint = palette.accent,
                         blurRadius = 26.dp,
-                        scrimAlpha = 0.44f
+                        scrimAlpha = 0.52f
                     )
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -341,14 +409,24 @@ fun NowPlayingScreen(
                     )
                 }
 
-                PlayPauseMorphButton(
-                    isPlaying = playbackState.isPlaying,
-                    onClick = onTogglePlayPause,
-                    containerColor = palette.accent,
-                    contentColor = palette.onAccent,
-                    size = 66.dp,
-                    iconSize = 34.dp
-                )
+                Box(
+                    modifier = Modifier
+                        .shadow(
+                            elevation = 18.dp,
+                            shape = CircleShape,
+                            ambientColor = palette.accent,
+                            spotColor = palette.accent
+                        )
+                ) {
+                    PlayPauseMorphButton(
+                        isPlaying = playbackState.isPlaying,
+                        onClick = onTogglePlayPause,
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent,
+                        size = 66.dp,
+                        iconSize = 34.dp
+                    )
+                }
 
                 IconButton(
                     onClick = {
@@ -386,81 +464,102 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Secondary floating utility pills: Playback speed + Editable Queue
+            // Bottom utility row: Real active audio engine + Speed + Queue
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val speedLabel = if (playbackState.playbackSpeed == 1.0f) {
-                    "1x"
-                } else {
-                    "${playbackState.playbackSpeed}x"
-                }
                 Row(
-                    modifier = Modifier
-                        .liquidGlass(
-                            hazeState = nowPlayingHazeState,
-                            shape = RoundedCornerShape(999.dp),
-                            cornerRadius = 999.dp,
-                            accentTint = palette.accent,
-                            blurRadius = 20.dp,
-                            scrimAlpha = 0.42f,
-                            rimIntensity = 0.85f
-                        )
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val idx = PlaybackSpeedSteps.indexOfFirst { it == playbackState.playbackSpeed }
-                            val next = PlaybackSpeedSteps[(idx + 1) % PlaybackSpeedSteps.size]
-                            onSetPlaybackSpeed(next)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Speed,
+                        imageVector = Icons.Rounded.SpeakerGroup,
                         contentDescription = null,
-                        tint = if (playbackState.playbackSpeed != 1.0f) palette.accent else LumePalette.TextSecondary,
-                        modifier = Modifier.size(18.dp)
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = speedLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LumePalette.TextPrimary
+                        text = "Áudio local • Media3",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LumePalette.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 Row(
-                    modifier = Modifier
-                        .liquidGlass(
-                            hazeState = nowPlayingHazeState,
-                            shape = RoundedCornerShape(999.dp),
-                            cornerRadius = 999.dp,
-                            accentTint = palette.accent,
-                            blurRadius = 20.dp,
-                            scrimAlpha = 0.42f,
-                            rimIntensity = 0.85f
-                        )
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showQueueSheet = true
-                        }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.QueueMusic,
-                        contentDescription = null,
-                        tint = LumePalette.TextPrimary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Text(
-                        text = "Fila (${playbackState.queue.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LumePalette.TextPrimary
-                    )
+                    val speedLabel = if (playbackState.playbackSpeed == 1.0f) "1x" else "${playbackState.playbackSpeed}x"
+                    Row(
+                        modifier = Modifier
+                            .liquidGlass(
+                                hazeState = nowPlayingHazeState,
+                                shape = RoundedCornerShape(999.dp),
+                                cornerRadius = 999.dp,
+                                accentTint = palette.accent,
+                                blurRadius = 20.dp,
+                                scrimAlpha = 0.48f,
+                                rimIntensity = 0.8f
+                            )
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val idx = PlaybackSpeedSteps.indexOfFirst { it == playbackState.playbackSpeed }
+                                val next = PlaybackSpeedSteps[(idx + 1) % PlaybackSpeedSteps.size]
+                                onSetPlaybackSpeed(next)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Speed,
+                            contentDescription = "Velocidade de reprodução",
+                            tint = if (playbackState.playbackSpeed != 1.0f) palette.accent else LumePalette.TextSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = speedLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LumePalette.TextPrimary
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .liquidGlass(
+                                hazeState = nowPlayingHazeState,
+                                shape = RoundedCornerShape(999.dp),
+                                cornerRadius = 999.dp,
+                                accentTint = palette.accent,
+                                blurRadius = 20.dp,
+                                scrimAlpha = 0.48f,
+                                rimIntensity = 0.8f
+                            )
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showQueueSheet = true
+                            }
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = "Abrir fila",
+                            tint = LumePalette.TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Fila (${playbackState.queue.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LumePalette.TextPrimary
+                        )
+                    }
                 }
             }
 

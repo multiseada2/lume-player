@@ -350,9 +350,10 @@ fun ObsidianSpectrumPill(
         Spacer(Modifier.width(8.dp))
 
         Text(
-            text = trackTitle.ifBlank { "Nenhuma faixa" },
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            text = trackTitle.ifBlank { "LUME PLAYER" }.uppercase(),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp,
             color = ObsidianColors.TextHigh,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

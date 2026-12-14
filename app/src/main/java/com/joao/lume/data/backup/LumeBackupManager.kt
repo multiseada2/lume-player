@@ -34,7 +34,7 @@ data class BackupOptions(
 @Serializable
 data class LumeBackupDocument(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val appVersion: String = "2.0.0",
+    val appVersion: String = "3.0.0",
     val exportedAt: Long = System.currentTimeMillis(),
     val settings: LumeSettings? = null,
     val favorites: List<BackupFavorite> = emptyList(),

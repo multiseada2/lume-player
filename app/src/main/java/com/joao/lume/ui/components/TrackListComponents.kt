@@ -27,7 +27,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.QueuePlayNext
@@ -405,7 +405,7 @@ fun ExternalItemOptionsBottomSheet(
             }
             HorizontalDivider(color = LumePalette.Hairline, modifier = Modifier.padding(vertical = 8.dp))
             SheetActionRow(
-                icon = Icons.Rounded.OpenInNew,
+                icon = Icons.AutoMirrored.Rounded.OpenInNew,
                 label = "Abrir no ${item.source.label}",
                 onClick = { onOpenInService(); onDismiss() }
             )

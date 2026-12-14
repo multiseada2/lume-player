@@ -2,22 +2,22 @@
 
 <img src="docs/assets/lume-logo.jpg" alt="Lume Player Logo" width="140" style="border-radius: 28px;" />
 
-# Lume Player V2
+# Lume Player 3.0
 
-**Reprodutor musical Android offline-first em Kotlin + Jetpack Compose + Media3, com estética AMOLED Liquid Glass & Fluted Glass + Obsidian Matte, editor real de tags MP3/FLAC, buscador de capas e arquitetura multi-fonte.**
+**Reprodutor musical Android offline-first em Kotlin + Jetpack Compose + Media3, com design system AMOLED + Âmbar (`design.md`), estética Fluted Glass + Obsidian Matte, editor real de tags MP3/FLAC, playlists oficiais do YouTube Music e Spotify OAuth 2.0 PKCE.**
 
-[![Version](https://img.shields.io/badge/version-2.0.0-F2A65A?style=for-the-badge)](https://github.com/multiseada2/lume-player/tree/feat/lume-v2)
+[![Version](https://img.shields.io/badge/version-3.0.0-F4A64A?style=for-the-badge)](https://github.com/multiseada2/lume-player/tree/feat/lume-v3)
 [![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 
 <br />
 
-<a href="https://github.com/multiseada2/lume-player/raw/apk-builds/LumePlayer-v2.0.0-debug.apk">
-  <img src="https://img.shields.io/badge/⬇%20Baixar%20APK%20V2.0.0%20(Debug)-F2A65A?style=for-the-badge&logo=android&logoColor=black" alt="Baixar APK V2.0.0" height="40" />
+<a href="https://github.com/multiseada2/lume-player/raw/apk-builds/LumePlayer-v3.0.0-debug.apk">
+  <img src="https://img.shields.io/badge/⬇%20Baixar%20APK%20V3.0.0%20(Debug)-F4A64A?style=for-the-badge&logo=android&logoColor=black" alt="Baixar APK V3.0.0" height="40" />
 </a>
 &nbsp;
-<a href="https://github.com/multiseada2/lume-player/archive/refs/heads/feat/lume-v2.zip">
+<a href="https://github.com/multiseada2/lume-player/archive/refs/heads/feat/lume-v3.zip">
   <img src="https://img.shields.io/badge/📦%20Baixar%20Código--Fonte%20(.zip)-131316?style=for-the-badge&logo=github&logoColor=white" alt="Baixar Código-Fonte ZIP" height="40" />
 </a>
 
@@ -29,21 +29,33 @@
 
 ---
 
-## ✨ Demonstração Visual
+## ✨ Referências Visuais & Design System
+
+> **Nota de transparência:** as artes abaixo representam a referência visual oficial ([`design.md`](design.md)) aplicada na V3.0. Para detalhes completos de auditoria técnica, capacidades reais de cada integração e checklist de QA em aparelho físico, consulte [`docs/AUDIT_V3.md`](docs/AUDIT_V3.md), [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md) e [`docs/CHANGELOG_V3.md`](docs/CHANGELOG_V3.md).
 
 <div align="center">
-  <img src="docs/assets/lume-showcase.gif" alt="Lume Player V2 Showcase" width="280" />
+  <img src="docs/assets/lume-showcase.gif" alt="Lume Player Showcase" width="280" />
 </div>
 
 <br />
 
-| Início & Liquid Glass | Tocando Agora (Dinâmico) | YouTube Music (Fluted Glass) | Editor de Metadados (MP3/FLAC) |
+| Início AMOLED + Âmbar | Tocando Agora (Halo Âmbar) | YouTube Music (Fluted Glass) | Editor de Metadados (MP3/FLAC) |
 | :---: | :---: | :---: | :---: |
 | <img src="docs/assets/screen-home.jpg" alt="Tela Inicial" width="210" /> | <img src="docs/assets/screen-now-playing.jpg" alt="Tocando Agora" width="210" /> | <img src="docs/assets/screen-ytmusic-fluted.jpg" alt="YouTube Music Fluted Glass" width="210" /> | <img src="docs/assets/screen-editor-settings.jpg" alt="Editor de Metadados" width="210" /> |
 
 ---
 
-## 🚀 Novidades da V2 (`2.0.0`)
+## 🚀 Novidades da V3.0 (`3.0.0`)
+
+- **Ícone oficial do app:** logo triangular de vidro com waveform âmbar convertida em Adaptive Icon (`mipmap-anydpi-v26` + `mipmap-*dpi`) com fundo AMOLED `#050505`.
+- **Redesign completo AMOLED `#050505` + Âmbar `#F4A64A`:** Home com glifo geométrico `LUME PLAYER` + "Ver tudo" + "Favoritas do momento", Mini-player glass com `|<`, `||`, `>|` e barra âmbar isolada, Tab Bar com 5 abas ícone+rótulo, Now Playing com halo radial âmbar e badge de formato real (`FLAC`/`MP3`/`AAC`/`HQ`), Editor de Metadados com capa centralizada e YouTube Music Fluted Glass + Obsidian Matte.
+- **YouTube Music — Playlists reais com paginação:** novo `YouTubeLinkParser` + resolução oficial via **YouTube Data API v3 (`playlistItems`)** preservando ordem original, paginando resultados, filtrando vídeos privados/removidos e delegando reprodução honestamente ao app oficial do YouTube Music.
+- **Spotify — OAuth 2.0 PKCE + Web API:** fluxo oficial `lume://spotify-callback` com `code_verifier`/`code_challenge` S256, tokens criptografados via Android Keystore e busca oficial na Spotify Web API.
+- **Separação Catálogo vs. Reprodução:** contratos explícitos (`MusicCatalogProvider`, `ExternalPlaylistPage`, `PlaybackEngineKind`) sem jamais simular reprodução in-app para serviços externos.
+
+---
+
+## 📦 Recursos Base (V2 → V3)
 
 ### 1. Editor Completo de Músicas e Metadados
 - Edição individual e **em lote** (seleção múltipla na Biblioteca) de **11 campos**: título, artista, álbum, artista do álbum, gênero, ano, nº da faixa, nº do disco, compositor, capa do álbum e imagem do artista.

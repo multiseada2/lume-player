@@ -183,7 +183,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    text = activeCategory?.subtitle ?: "Central de personalização e controle do Lume V2",
+                    text = activeCategory?.subtitle ?: "Central de personalização e controle do Lume 3.0",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

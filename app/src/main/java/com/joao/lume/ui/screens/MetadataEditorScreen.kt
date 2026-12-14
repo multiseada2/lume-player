@@ -25,11 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
@@ -54,12 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.joao.lume.data.metadata.AudioFormatSupport
-import com.joao.lume.domain.model.MetadataEditOrigin
 import com.joao.lume.domain.model.Track
 import com.joao.lume.ui.components.ArtworkThumbnail
 import com.joao.lume.ui.theme.LocalDynamicPalette
@@ -126,73 +125,78 @@ fun MetadataEditorScreen(
         else -> primary.effectiveArtworkModel
     }
 
+    val buildSubmission = {
+        MetadataEditSubmission(
+            tracks = tracks,
+            title = title.trim().takeIf { it.isNotEmpty() },
+            artist = artist.trim().takeIf { it.isNotEmpty() },
+            album = album.trim().takeIf { it.isNotEmpty() },
+            albumArtist = albumArtist.trim().takeIf { it.isNotEmpty() },
+            genre = genre.trim().takeIf { it.isNotEmpty() },
+            year = yearText.trim().toIntOrNull(),
+            trackNumber = trackNumText.trim().toIntOrNull(),
+            discNumber = discNumText.trim().toIntOrNull(),
+            composer = composer.trim().takeIf { it.isNotEmpty() },
+            newCoverPath = pendingCoverPath,
+            removeCustomCover = removeCustomCover,
+            newArtistImagePath = pendingArtistImagePath,
+            writeToAudioFile = writeToFile
+        )
+    }
+
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(LumePalette.PureBlack)
             .padding(top = topInset)
     ) {
-        // Header
+        // Top bar: back arrow, "Editor de metadados", amber check
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.Close, contentDescription = "Fechar editor")
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Voltar",
+                    tint = LumePalette.TextPrimary
+                )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (isBatch) "Editar ${tracks.size} músicas" else "Editor de metadados",
                     style = MaterialTheme.typography.titleLarge,
+                    color = LumePalette.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = if (isBatch) {
-                        "Campos em branco mantêm o valor individual de cada faixa"
+                        "Campos em branco mantêm o valor individual"
                     } else {
                         "${primary.metadataOrigin.label} • ${detectedFormat.label}"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = LumePalette.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             if (isSaving) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier
+                        .padding(end = 12.dp)
+                        .size(22.dp),
                     strokeWidth = 2.5.dp,
                     color = accent
                 )
             } else {
-                IconButton(
-                    onClick = {
-                        onSave(
-                            MetadataEditSubmission(
-                                tracks = tracks,
-                                title = title.trim().takeIf { it.isNotEmpty() },
-                                artist = artist.trim().takeIf { it.isNotEmpty() },
-                                album = album.trim().takeIf { it.isNotEmpty() },
-                                albumArtist = albumArtist.trim().takeIf { it.isNotEmpty() },
-                                genre = genre.trim().takeIf { it.isNotEmpty() },
-                                year = yearText.trim().toIntOrNull(),
-                                trackNumber = trackNumText.trim().toIntOrNull(),
-                                discNumber = discNumText.trim().toIntOrNull(),
-                                composer = composer.trim().takeIf { it.isNotEmpty() },
-                                newCoverPath = pendingCoverPath,
-                                removeCustomCover = removeCustomCover,
-                                newArtistImagePath = pendingArtistImagePath,
-                                writeToAudioFile = writeToFile
-                            )
-                        )
-                    }
-                ) {
+                IconButton(onClick = { onSave(buildSubmission()) }) {
                     Icon(Icons.Rounded.Check, contentDescription = "Salvar alterações", tint = accent)
                 }
             }
@@ -205,78 +209,83 @@ fun MetadataEditorScreen(
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = 18.dp,
+                top = 20.dp,
                 bottom = bottomInset + 32.dp
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Cover artwork & Artist image card
+            // Centered large square cover + full-width Buscar capa / Galeria buttons (matching mockup)
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, LumePalette.Hairline, RoundedCornerShape(20.dp))
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     ArtworkThumbnail(
                         model = previewArtworkModel,
                         contentDescription = "Capa do álbum",
-                        shape = RoundedCornerShape(14.dp),
-                        decodeSizePx = 384,
-                        modifier = Modifier.size(92.dp)
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = if (isBatch) "Capa para ${tracks.size} faixas" else "Capa do álbum",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    removeCustomCover = false
-                                    val q = listOf(artist.ifBlank { primary.displayArtist }, album.ifBlank { primary.displayAlbum })
-                                        .filter { !Track.isUnknownMetadata(it) }
-                                        .joinToString(" ")
-                                        .ifBlank { primary.displayTitle }
-                                    onOpenArtworkSearch(q, false)
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = accent,
-                                    contentColor = LumePalette.DefaultOnAccent
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Buscar capa", style = MaterialTheme.typography.labelMedium)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    removeCustomCover = false
-                                    onPickCoverFromGallery(false)
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Galeria", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                        if (primary.hasValidEnrichedCover || !pendingCoverPath.isNullOrBlank()) {
-                            Text(
-                                text = "Voltar à capa original",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LumePalette.Warning,
-                                modifier = Modifier.clickable { removeCustomCover = true }
+                        shape = RoundedCornerShape(22.dp),
+                        decodeSizePx = 512,
+                        iconSize = 56.dp,
+                        modifier = Modifier
+                            .size(184.dp)
+                            .shadow(
+                                elevation = 20.dp,
+                                shape = RoundedCornerShape(22.dp),
+                                ambientColor = accent.copy(alpha = 0.35f),
+                                spotColor = Color.Black
                             )
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                removeCustomCover = false
+                                val q = listOf(artist.ifBlank { primary.displayArtist }, album.ifBlank { primary.displayAlbum })
+                                    .filter { !Track.isUnknownMetadata(it) }
+                                    .joinToString(" ")
+                                    .ifBlank { primary.displayTitle }
+                                onOpenArtworkSearch(q, false)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = LumePalette.DefaultOnAccent
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Buscar capa", style = MaterialTheme.typography.labelLarge)
                         }
+                        OutlinedButton(
+                            onClick = {
+                                removeCustomCover = false
+                                onPickCoverFromGallery(false)
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Galeria", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+
+                    if (primary.hasValidEnrichedCover || !pendingCoverPath.isNullOrBlank()) {
+                        Text(
+                            text = "Voltar à capa original",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LumePalette.Warning,
+                            modifier = Modifier.clickable { removeCustomCover = true }
+                        )
                     }
                 }
             }
@@ -287,7 +296,7 @@ fun MetadataEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .background(LumePalette.SurfaceLow)
                         .border(1.dp, LumePalette.Hairline, RoundedCornerShape(16.dp))
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -298,12 +307,12 @@ fun MetadataEditorScreen(
                             contentDescription = "Imagem do artista",
                             shape = CircleShape,
                             decodeSizePx = 192,
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(42.dp)
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(42.dp)
                                 .clip(CircleShape)
                                 .background(LumePalette.SurfaceHigh),
                             contentAlignment = Alignment.Center
@@ -313,11 +322,11 @@ fun MetadataEditorScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Imagem do artista", style = MaterialTheme.typography.titleSmall)
+                        Text("Imagem do artista", style = MaterialTheme.typography.titleSmall, color = LumePalette.TextPrimary)
                         Text(
-                            text = if (!pendingArtistImagePath.isNullOrBlank()) "Nova imagem selecionada" else "Personalizar foto de ${artist.ifBlank { primary.displayArtist }}",
+                            text = if (!pendingArtistImagePath.isNullOrBlank()) "Nova imagem selecionada" else artist.ifBlank { primary.displayArtist },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = LumePalette.TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -328,54 +337,51 @@ fun MetadataEditorScreen(
                     ) {
                         Text("Buscar", style = MaterialTheme.typography.labelMedium)
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     IconButton(onClick = { onPickCoverFromGallery(true) }) {
-                        Icon(Icons.Rounded.Image, contentDescription = "Galeria do artista")
+                        Icon(Icons.Rounded.Image, contentDescription = "Galeria do artista", tint = LumePalette.TextSecondary)
                     }
                 }
             }
 
-            // Storage mode differentiation card (App DB vs Audio File)
+            // Storage mode differentiation switch card (App DB vs Audio File)
             item {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .background(LumePalette.SurfaceLow)
                         .border(1.dp, LumePalette.Hairline, RoundedCornerShape(18.dp))
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Gravar também no arquivo de áudio",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (writeToFile && detectedFormat.supportsDirectWrite) {
-                                    "Grava tags ${detectedFormat.label} diretamente no arquivo com backup de segurança automático."
-                                } else if (!detectedFormat.supportsDirectWrite) {
-                                    "${detectedFormat.label}. As alterações serão mantidas com segurança apenas no banco do Lume."
-                                } else {
-                                    "Desativado: altera apenas o banco de dados do Lume sem modificar o arquivo original."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(
-                            checked = writeToFile && detectedFormat.supportsDirectWrite,
-                            onCheckedChange = { if (detectedFormat.supportsDirectWrite) writeToFile = it },
-                            enabled = detectedFormat.supportsDirectWrite,
-                            colors = SwitchDefaults.colors(checkedTrackColor = accent)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Gravar também no arquivo de áudio",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = LumePalette.TextPrimary
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = if (writeToFile && detectedFormat.supportsDirectWrite) {
+                                "Grava tags ${detectedFormat.label} diretamente no arquivo com backup automático."
+                            } else if (!detectedFormat.supportsDirectWrite) {
+                                "${detectedFormat.label}. As alterações serão mantidas com segurança apenas no banco do Lume."
+                            } else {
+                                "Desativado: salva apenas no banco do Lume sem alterar o arquivo original."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LumePalette.TextSecondary
                         )
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = writeToFile && detectedFormat.supportsDirectWrite,
+                        onCheckedChange = { if (detectedFormat.supportsDirectWrite) writeToFile = it },
+                        enabled = detectedFormat.supportsDirectWrite,
+                        colors = SwitchDefaults.colors(checkedTrackColor = accent)
+                    )
                 }
             }
 
@@ -387,6 +393,7 @@ fun MetadataEditorScreen(
                         onValueChange = { title = it },
                         label = { Text("Nome da música") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -398,6 +405,7 @@ fun MetadataEditorScreen(
                     onValueChange = { artist = it },
                     label = { Text("Artista") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -408,6 +416,7 @@ fun MetadataEditorScreen(
                     onValueChange = { album = it },
                     label = { Text("Álbum") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -418,6 +427,7 @@ fun MetadataEditorScreen(
                     onValueChange = { albumArtist = it },
                     label = { Text("Artista do álbum") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -432,6 +442,7 @@ fun MetadataEditorScreen(
                         onValueChange = { genre = it },
                         label = { Text("Gênero") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1.4f)
                     )
                     OutlinedTextField(
@@ -439,6 +450,7 @@ fun MetadataEditorScreen(
                         onValueChange = { yearText = it.filter(Char::isDigit).take(4) },
                         label = { Text("Ano") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
@@ -455,6 +467,7 @@ fun MetadataEditorScreen(
                         onValueChange = { trackNumText = it.filter(Char::isDigit).take(4) },
                         label = { Text("Nº da faixa") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
@@ -463,6 +476,7 @@ fun MetadataEditorScreen(
                         onValueChange = { discNumText = it.filter(Char::isDigit).take(3) },
                         label = { Text("Nº do disco") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
@@ -475,34 +489,16 @@ fun MetadataEditorScreen(
                     onValueChange = { composer = it },
                     label = { Text("Compositor") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            // Action buttons
+            // Full-width amber Save button
             item {
                 Spacer(Modifier.height(4.dp))
                 Button(
-                    onClick = {
-                        onSave(
-                            MetadataEditSubmission(
-                                tracks = tracks,
-                                title = title.trim().takeIf { it.isNotEmpty() },
-                                artist = artist.trim().takeIf { it.isNotEmpty() },
-                                album = album.trim().takeIf { it.isNotEmpty() },
-                                albumArtist = albumArtist.trim().takeIf { it.isNotEmpty() },
-                                genre = genre.trim().takeIf { it.isNotEmpty() },
-                                year = yearText.trim().toIntOrNull(),
-                                trackNumber = trackNumText.trim().toIntOrNull(),
-                                discNumber = discNumText.trim().toIntOrNull(),
-                                composer = composer.trim().takeIf { it.isNotEmpty() },
-                                newCoverPath = pendingCoverPath,
-                                removeCustomCover = removeCustomCover,
-                                newArtistImagePath = pendingArtistImagePath,
-                                writeToAudioFile = writeToFile
-                            )
-                        )
-                    },
+                    onClick = { onSave(buildSubmission()) },
                     enabled = !isSaving,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accent,
@@ -510,18 +506,19 @@ fun MetadataEditorScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
+                        .height(54.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Icon(Icons.Rounded.Save, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = if (writeToFile && detectedFormat.supportsDirectWrite) {
-                            "Salvar no app e no arquivo"
+                            "Salvar alterações (app + arquivo)"
                         } else {
-                            "Salvar alterações no Lume"
+                            "Salvar alterações"
                         },
-                        style = MaterialTheme.typography.titleSmall
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }

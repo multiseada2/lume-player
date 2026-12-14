@@ -1,6 +1,5 @@
 package com.joao.lume.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
@@ -10,10 +9,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -33,13 +28,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,18 +54,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.joao.lume.domain.model.PlaybackState
 import com.joao.lume.ui.glass.liquidGlass
 import com.joao.lume.ui.theme.LocalDynamicPalette
 import com.joao.lume.ui.theme.LocalReducedMotion
 import com.joao.lume.ui.theme.LumePalette
 import dev.chrisbanes.haze.HazeState
-
-import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 enum class LumeTab(
     val label: String,
@@ -82,9 +79,8 @@ enum class LumeTab(
 }
 
 /**
- * Floating Liquid Glass navigation pill with animated filled/outlined icons that smoothly
- * condenses when scrolling down and expands back when scrolling up or stopped.
- * Glass is applied ONLY to this floating chrome, never to content beneath it.
+ * Floating Liquid Glass navigation pill with 5 icon+label tabs matching Lume 3.0 design.md.
+ * Active tab glows in soft amber; condenses smoothly while scrolling down.
  */
 @Composable
 fun LumeFloatingTabBar(
@@ -98,54 +94,51 @@ fun LumeFloatingTabBar(
     val reducedMotion = LocalReducedMotion.current
     val haptics = LocalHapticFeedback.current
 
-    val pillHorizontalPadding by animateDpAsState(
-        targetValue = if (isCondensed) 10.dp else 12.dp,
-        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-        label = "pillPadH"
-    )
     val pillVerticalPadding by animateDpAsState(
-        targetValue = if (isCondensed) 6.dp else 8.dp,
+        targetValue = if (isCondensed) 5.dp else 7.dp,
         animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
         label = "pillPadV"
     )
 
     Row(
         modifier = modifier
+            .fillMaxWidth()
             .liquidGlass(
                 hazeState = hazeState,
                 shape = RoundedCornerShape(999.dp),
                 cornerRadius = 999.dp,
                 accentTint = palette.accent,
                 blurRadius = 26.dp,
-                scrimAlpha = 0.56f
+                scrimAlpha = 0.64f
             )
-            .padding(horizontal = pillHorizontalPadding, vertical = pillVerticalPadding),
-        horizontalArrangement = Arrangement.spacedBy(if (isCondensed) 4.dp else 6.dp),
+            .padding(horizontal = 8.dp, vertical = pillVerticalPadding),
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
         LumeTab.entries.forEach { tab ->
             val selected = tab == selectedTab
             val iconScale by animateFloatAsState(
-                targetValue = if (selected) 1.12f else 1.0f,
+                targetValue = if (selected) 1.08f else 1.0f,
                 animationSpec = if (reducedMotion) snap() else spring(
-                    dampingRatio = 0.56f,
+                    dampingRatio = 0.62f,
                     stiffness = Spring.StiffnessMedium
                 ),
                 label = "tabScale_${tab.name}"
             )
             val tint by animateColorAsState(
                 targetValue = if (selected) palette.accent else LumePalette.TextSecondary,
-                animationSpec = if (reducedMotion) snap() else tween(200),
+                animationSpec = if (reducedMotion) snap() else tween(180),
                 label = "tabTint_${tab.name}"
             )
             val chipBg by animateColorAsState(
-                targetValue = if (selected) palette.accent.copy(alpha = 0.16f) else Color.Transparent,
-                animationSpec = if (reducedMotion) snap() else tween(220),
+                targetValue = if (selected) palette.accent.copy(alpha = 0.14f) else Color.Transparent,
+                animationSpec = if (reducedMotion) snap() else tween(200),
                 label = "tabBg_${tab.name}"
             )
 
-            Row(
+            Column(
                 modifier = Modifier
+                    .weight(1f)
                     .clip(RoundedCornerShape(999.dp))
                     .background(chipBg)
                     .clickable(
@@ -159,42 +152,32 @@ fun LumeFloatingTabBar(
                             onTabSelected(tab)
                         }
                     )
-                    .padding(
-                        horizontal = if (isCondensed) 14.dp else 14.dp,
-                        vertical = if (isCondensed) 9.dp else 10.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                    .padding(vertical = if (isCondensed) 6.dp else 7.dp, horizontal = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
                 Icon(
                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                     contentDescription = tab.label,
                     tint = tint,
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(21.dp)
                         .graphicsLayer {
                             scaleX = iconScale
                             scaleY = iconScale
                         }
                 )
-                AnimatedVisibility(
-                    visible = !isCondensed && selected,
-                    enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(180)) + expandHorizontally(
-                        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-                    ),
-                    exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(140)) + shrinkHorizontally(
-                        tween(180)
+                if (!isCondensed) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = tab.label,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = tint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(modifier = Modifier.width(7.dp))
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = tint,
-                            maxLines = 1
-                        )
-                    }
                 }
             }
         }
@@ -202,8 +185,7 @@ fun LumeFloatingTabBar(
 }
 
 /**
- * Floating Liquid Glass mini-player anchored cleanly above the navigation pill (never overlapping
- * or nesting glass-on-glass). Expands smoothly into Now Playing via shared-element artwork bounds.
+ * Floating Liquid Glass mini-player with prev | play/pause | next controls and thin amber progress bar.
  */
 @Composable
 fun LumeMiniPlayer(
@@ -214,18 +196,12 @@ fun LumeMiniPlayer(
     animatedVisibilityScope: AnimatedVisibilityScope,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit = {},
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val track = playbackState.currentTrack ?: return
     val palette = LocalDynamicPalette.current
-    val currentPos by positionMsFlow.collectAsStateWithLifecycle()
-    val progress = if (playbackState.durationMs > 0L) {
-        (currentPos.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-
     val shape = RoundedCornerShape(22.dp)
 
     Column(
@@ -237,7 +213,7 @@ fun LumeMiniPlayer(
                 cornerRadius = 22.dp,
                 accentTint = palette.accent,
                 blurRadius = 24.dp,
-                scrimAlpha = 0.58f
+                scrimAlpha = 0.64f
             )
             .pointerInput(Unit) {
                 var accumulatedY = 0f
@@ -257,7 +233,7 @@ fun LumeMiniPlayer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 7.dp),
+                .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             with(sharedTransitionScope) {
@@ -294,45 +270,77 @@ fun LumeMiniPlayer(
                 )
             }
 
+            IconButton(
+                onClick = onSkipPrevious,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipPrevious,
+                    contentDescription = "Faixa anterior",
+                    tint = LumePalette.TextPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
             PlayPauseMorphButton(
                 isPlaying = playbackState.isPlaying,
                 onClick = onTogglePlayPause,
                 containerColor = palette.accent,
                 contentColor = palette.onAccent,
-                size = 40.dp,
-                iconSize = 22.dp
+                size = 38.dp,
+                iconSize = 21.dp
             )
 
             IconButton(
                 onClick = onSkipNext,
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(38.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Próxima faixa",
                     tint = LumePalette.TextPrimary,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
 
-        // Hairline dynamic progress indicator along the bottom edge of the mini-player
+        // Isolated progress bar scope so 250ms ticker never recomposes the whole mini-player
+        MiniPlayerProgressBar(
+            positionMsFlow = positionMsFlow,
+            durationMs = playbackState.durationMs,
+            accentColor = palette.accent
+        )
+        Spacer(modifier = Modifier.height(5.dp))
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(
+    positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
+    durationMs: Long,
+    accentColor: Color
+) {
+    val currentPos by positionMsFlow.collectAsStateWithLifecycle()
+    val progress = if (durationMs > 0L) {
+        (currentPos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .height(2.5.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.12f))
+    ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .fillMaxWidth(progress)
                 .height(2.5.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.12f))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .height(2.5.dp)
-                    .clip(CircleShape)
-                    .background(palette.accent)
-            )
-        }
-        Spacer(modifier = Modifier.height(5.dp))
+                .background(accentColor)
+        )
     }
 }

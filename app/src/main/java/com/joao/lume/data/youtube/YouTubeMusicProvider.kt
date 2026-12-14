@@ -12,7 +12,8 @@ import com.joao.lume.data.settings.LumePreferencesRepository
 import com.joao.lume.data.settings.SecureTokenStore
 import com.joao.lume.domain.model.ExternalMusicItem
 import com.joao.lume.domain.model.TrackSource
-import com.joao.lume.domain.provider.MusicProvider
+import com.joao.lume.domain.provider.ExternalPlaylistPage
+import com.joao.lume.domain.provider.MusicCatalogProvider
 import com.joao.lume.domain.provider.ProviderCapabilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -33,11 +34,11 @@ data class YouTubeMusicEnvironmentStatus(
 )
 
 /**
- * Official, policy-compliant YouTube Music integration provider.
+ * Official, policy-compliant YouTube Music catalog & link delegation provider.
  *
  * Uses ONLY permitted mechanisms:
  * - Official Android Intents & App Links (music.youtube.com)
- * - Official YouTube Data API v3 (when user configures an API key)
+ * - Official YouTube Data API v3 (`search`, `playlistItems` with pagination) when API key is configured
  * - Official YouTube oEmbed endpoint for link metadata resolution
  *
  * Strictly NEVER scrapes accounts, extracts audio streams, downloads unauthorized media,
@@ -49,7 +50,7 @@ class YouTubeMusicProvider(
     private val dao: LumeDao,
     private val tokenStore: SecureTokenStore,
     private val preferencesRepository: LumePreferencesRepository
-) : MusicProvider {
+) : MusicCatalogProvider {
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -63,7 +64,8 @@ class YouTubeMusicProvider(
         canSearch = true,
         canOpenExternal = true,
         supportsAudioEffects = false,
-        supportsOffline = false
+        supportsOffline = false,
+        canResolvePlaylists = true
     )
 
     val savedLinks: Flow<List<ExternalMusicItem>> = dao.observeYouTubeMusicLinks().map { entities ->
@@ -153,7 +155,6 @@ class YouTubeMusicProvider(
                 try {
                     context.startActivity(intent)
                 } catch (_: Throwable) {
-                    // Fallback to system browser if package intent fails
                     val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
@@ -168,7 +169,6 @@ class YouTubeMusicProvider(
 
     /**
      * Searches music using the official YouTube Data API v3 (videoCategoryId=10) when configured.
-     * Returns empty list gracefully if no API key is configured (UI offers direct official search button).
      */
     override suspend fun search(query: String): List<ExternalMusicItem> = withContext(Dispatchers.IO) {
         val clean = query.trim()
@@ -194,8 +194,8 @@ class YouTubeMusicProvider(
                     val videoId = obj["id"]?.jsonObject?.get("videoId")?.jsonPrimitive?.content
                         ?: return@mapNotNull null
                     val snippet = obj["snippet"]?.jsonObject ?: return@mapNotNull null
-                    val title = decodeHtmlEntities(snippet["title"]?.jsonPrimitive?.content.orEmpty())
-                    val channel = decodeHtmlEntities(snippet["channelTitle"]?.jsonPrimitive?.content.orEmpty())
+                    val title = YouTubeLinkParser.decodeHtmlEntities(snippet["title"]?.jsonPrimitive?.content.orEmpty())
+                    val channel = YouTubeLinkParser.decodeHtmlEntities(snippet["channelTitle"]?.jsonPrimitive?.content.orEmpty())
                         .removeSuffix(" - Topic")
                     val thumbs = snippet["thumbnails"]?.jsonObject
                     val thumbUrl = thumbs?.get("high")?.jsonObject?.get("url")?.jsonPrimitive?.content
@@ -219,8 +219,107 @@ class YouTubeMusicProvider(
     }
 
     /**
+     * Resolves real playlist tracks via official YouTube Data API v3 (`playlistItems`)
+     * with pagination, stable order, private/deleted item counting, and quota handling.
+     */
+    override suspend fun resolvePlaylistPage(
+        playlistUrlOrId: String,
+        pageToken: String?
+    ): ExternalPlaylistPage = withContext(Dispatchers.IO) {
+        val parsed = YouTubeLinkParser.parse(playlistUrlOrId)
+        val playlistId = parsed.playlistId
+        if (playlistId.isNullOrBlank()) {
+            return@withContext ExternalPlaylistPage(
+                source = TrackSource.YOUTUBE_MUSIC,
+                playlistId = "",
+                title = "Playlist inválida",
+                externalUrl = playlistUrlOrId,
+                items = emptyList(),
+                errorMessage = "Este link não contém um ID de playlist válido do YouTube Music."
+            )
+        }
+
+        val apiKey = tokenStore.getYouTubeApiKey()
+        val playlistUrl = "https://music.youtube.com/playlist?list=$playlistId"
+        if (apiKey.isBlank()) {
+            return@withContext ExternalPlaylistPage(
+                source = TrackSource.YOUTUBE_MUSIC,
+                playlistId = playlistId,
+                title = "Playlist do YouTube Music",
+                externalUrl = playlistUrl,
+                items = emptyList(),
+                errorMessage = "Configure sua YouTube Data API v3 Key nas Configurações > Serviços para listar as faixas desta playlist dentro do Lume. Você ainda pode abri-la diretamente no app oficial."
+            )
+        }
+
+        try {
+            val tokenQuery = if (!pageToken.isNullOrBlank()) "&pageToken=${URLEncoder.encode(pageToken, "UTF-8")}" else ""
+            val url = "https://www.googleapis.com/youtube/v3/playlistItems" +
+                "?part=snippet,contentDetails&maxResults=25&playlistId=${URLEncoder.encode(playlistId, "UTF-8")}$tokenQuery&key=$apiKey"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                when (resp.code) {
+                    200 -> {
+                        val body = resp.body?.string().orEmpty()
+                        YouTubeLinkParser.parsePlaylistItemsResponse(
+                            body = body,
+                            playlistId = playlistId,
+                            playlistTitle = "Playlist do YouTube Music"
+                        )
+                    }
+                    403 -> ExternalPlaylistPage(
+                        source = TrackSource.YOUTUBE_MUSIC,
+                        playlistId = playlistId,
+                        title = "Playlist do YouTube Music",
+                        externalUrl = playlistUrl,
+                        items = emptyList(),
+                        errorMessage = "Acesso negado ou cota da YouTube Data API v3 excedida (HTTP 403)."
+                    )
+                    404 -> ExternalPlaylistPage(
+                        source = TrackSource.YOUTUBE_MUSIC,
+                        playlistId = playlistId,
+                        title = "Playlist indisponível",
+                        externalUrl = playlistUrl,
+                        items = emptyList(),
+                        errorMessage = "Playlist não encontrada ou marcada como privada (HTTP 404)."
+                    )
+                    429 -> ExternalPlaylistPage(
+                        source = TrackSource.YOUTUBE_MUSIC,
+                        playlistId = playlistId,
+                        title = "Limite temporário",
+                        externalUrl = playlistUrl,
+                        items = emptyList(),
+                        errorMessage = "Muitas requisições à API do YouTube (HTTP 429). Tente novamente em instantes."
+                    )
+                    else -> ExternalPlaylistPage(
+                        source = TrackSource.YOUTUBE_MUSIC,
+                        playlistId = playlistId,
+                        title = "Playlist do YouTube Music",
+                        externalUrl = playlistUrl,
+                        items = emptyList(),
+                        errorMessage = "Erro ao carregar playlist (HTTP ${resp.code})."
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            ExternalPlaylistPage(
+                source = TrackSource.YOUTUBE_MUSIC,
+                playlistId = playlistId,
+                title = "Playlist do YouTube Music",
+                externalUrl = playlistUrl,
+                items = emptyList(),
+                errorMessage = "Falha de rede ao consultar a YouTube Data API v3."
+            )
+        }
+    }
+
+    /**
      * Resolves public metadata for a pasted YouTube / YouTube Music URL using the official
-     * YouTube oEmbed endpoint (no API key needed, no scraping), then persists it to Room.
+     * YouTube oEmbed endpoint, then persists it to Room.
      */
     suspend fun saveLink(
         rawUrl: String,
@@ -228,8 +327,9 @@ class YouTubeMusicProvider(
         customArtist: String? = null,
         linkedLocalTrackId: String? = null
     ): ExternalMusicItem? = withContext(Dispatchers.IO) {
-        val normalized = normalizeYouTubeMusicUrl(rawUrl) ?: return@withContext null
-        val isPlaylist = normalized.contains("list=") && !normalized.contains("watch?v=")
+        val parsed = YouTubeLinkParser.parse(rawUrl)
+        val normalized = parsed.normalizedUrl ?: return@withContext null
+        val isPlaylist = parsed.kind == YouTubeLinkKind.PLAYLIST
 
         val oembed = fetchOEmbedMetadata(normalized)
         val title = customTitle?.takeIf { it.isNotBlank() }
@@ -240,7 +340,11 @@ class YouTubeMusicProvider(
             ?: "YouTube Music"
         val thumb = oembed?.third
 
-        val id = "ytm_link:${normalized.hashCode().toUInt()}"
+        val id = when {
+            parsed.playlistId != null && isPlaylist -> "ytm_pl:${parsed.playlistId}"
+            parsed.videoId != null -> "ytm_vid:${parsed.videoId}"
+            else -> "ytm_link:${normalized.hashCode().toUInt()}"
+        }
         val entity = YouTubeMusicLinkEntity(
             id = id,
             title = title,
@@ -295,43 +399,8 @@ class YouTubeMusicProvider(
     companion object {
         const val YOUTUBE_MUSIC_PACKAGE = "com.google.android.apps.youtube.music"
         const val YOUTUBE_MUSIC_WEB_HOME = "https://music.youtube.com"
-        private const val USER_AGENT = "LumePlayer/2.0 (Android)"
+        private const val USER_AGENT = "LumePlayer/3.0 (Android)"
 
-        fun normalizeYouTubeMusicUrl(input: String): String? {
-            val trimmed = input.trim()
-            if (trimmed.isEmpty()) return null
-            if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
-                val lower = trimmed.lowercase()
-                val isYouTube = lower.contains("music.youtube.com") ||
-                    lower.contains("youtube.com") ||
-                    lower.contains("youtu.be/")
-                if (!isYouTube) return null
-                return trimmed
-                    .replace("https://www.youtube.com/", "https://music.youtube.com/")
-                    .replace("https://m.youtube.com/", "https://music.youtube.com/")
-                    .let { url ->
-                        if (url.contains("youtu.be/")) {
-                            val id = url.substringAfter("youtu.be/").substringBefore("?").substringBefore("&")
-                            if (id.isNotBlank()) "https://music.youtube.com/watch?v=$id" else url
-                        } else {
-                            url
-                        }
-                    }
-            }
-            // Allow bare 11-char video ID
-            if (trimmed.matches(Regex("^[a-zA-Z0-9_-]{11}$"))) {
-                return "https://music.youtube.com/watch?v=$trimmed"
-            }
-            return null
-        }
-
-        private fun decodeHtmlEntities(raw: String): String {
-            return raw
-                .replace("&amp;", "&")
-                .replace("&quot;", "\"")
-                .replace("&#39;", "'")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-        }
+        fun normalizeYouTubeMusicUrl(input: String): String? = YouTubeLinkParser.parse(input).normalizedUrl
     }
 }

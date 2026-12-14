@@ -33,16 +33,17 @@ import com.joao.lume.data.settings.ThemeMode
  * Also supports V2 Light and System theme modes + customizable accent presets.
  */
 object LumePalette {
-    val PureBlack = Color(0xFF000000)
-    val SurfaceLowest = Color(0xFF08080A)
-    val SurfaceLow = Color(0xFF111114)
-    val SurfaceMedium = Color(0xFF1A1A1E)
+    val PureBlack = Color(0xFF050505)         // background AMOLED (design.md)
+    val SurfaceLowest = Color(0xFF0B0B0B)     // backgroundElevated
+    val SurfaceLow = Color(0xFF151515)        // surface (rows, lists, panels)
+    val SurfaceMedium = Color(0xFF1C1C1F)
     val SurfaceHigh = Color(0xFF242429)
-    val Hairline = Color(0x1FFFFFFF)
+    val SurfaceGlass = Color(0xAD24211D)      // #24211D ~68% opacity
+    val Hairline = Color(0xFF292929)          // divider (design.md)
 
-    val TextPrimary = Color(0xFFF7F5F2)
-    val TextSecondary = Color(0xFFA7A39C)
-    val TextTertiary = Color(0xFF706D68)
+    val TextPrimary = Color(0xFFF5F5F5)
+    val TextSecondary = Color(0xFFA7A7A7)
+    val TextTertiary = Color(0xFF777777)
 
     val LightBackground = Color(0xFFF7F6F3)
     val LightSurfaceLow = Color(0xFFFFFFFF)
@@ -50,15 +51,33 @@ object LumePalette {
     val LightTextPrimary = Color(0xFF161513)
     val LightTextSecondary = Color(0xFF5D5952)
 
-    val DefaultAccent = Color(0xFFF2A65A)
+    val DefaultAccent = Color(0xFFF4A64A)     // accent amber (design.md)
+    val AccentBright = Color(0xFFFFB85C)      // accentBright
+    val AccentMuted = Color(0xFF9A6330)       // accentMuted
     val DefaultOnAccent = Color(0xFF140D05)
-    val DefaultAmbientPrimary = Color(0xFF3E2917)
-    val DefaultAmbientSecondary = Color(0xFF231D1A)
-    val DefaultAmbientDeep = Color(0xFF0E0B09)
+    val DefaultAmbientPrimary = Color(0xFF472E16)
+    val DefaultAmbientSecondary = Color(0xFF241B14)
+    val DefaultAmbientDeep = Color(0xFF0B0907)
 
     val Positive = Color(0xFF63D495)
     val Warning = Color(0xFFF2B866)
     val Danger = Color(0xFFEF6B6B)
+}
+
+object LumeSpacing {
+    val xs = androidx.compose.ui.unit.Dp(4f)
+    val sm = androidx.compose.ui.unit.Dp(8f)
+    val md = androidx.compose.ui.unit.Dp(12f)
+    val lg = androidx.compose.ui.unit.Dp(16f)
+    val xl = androidx.compose.ui.unit.Dp(20f)
+    val xxl = androidx.compose.ui.unit.Dp(24f)
+}
+
+object LumeShapes {
+    val Control = androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(14f))
+    val Card = androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(22f))
+    val SurfaceLarge = androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(28f))
+    val Pill = androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(999f))
 }
 
 @Immutable

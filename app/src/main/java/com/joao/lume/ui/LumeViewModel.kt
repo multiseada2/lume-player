@@ -126,6 +126,12 @@ class LumeViewModel(
     private val _isYoutubeSearching = MutableStateFlow(false)
     val isYoutubeSearching: StateFlow<Boolean> = _isYoutubeSearching.asStateFlow()
 
+    private val _youtubeActivePlaylist = MutableStateFlow<com.joao.lume.domain.provider.ExternalPlaylistPage?>(null)
+    val youtubeActivePlaylist: StateFlow<com.joao.lume.domain.provider.ExternalPlaylistPage?> = _youtubeActivePlaylist.asStateFlow()
+
+    private val _isLoadingYoutubePlaylist = MutableStateFlow(false)
+    val isLoadingYoutubePlaylist: StateFlow<Boolean> = _isLoadingYoutubePlaylist.asStateFlow()
+
     private val _storageUsage = MutableStateFlow(StorageUsageSnapshot())
     val storageUsage: StateFlow<StorageUsageSnapshot> = _storageUsage.asStateFlow()
 
@@ -770,6 +776,42 @@ class LumeViewModel(
         }
     }
 
+    fun openYouTubePlaylist(item: ExternalMusicItem) {
+        viewModelScope.launch {
+            _isLoadingYoutubePlaylist.value = true
+            val page = youtubeMusicProvider.resolvePlaylistPage(item.externalUrl, pageToken = null)
+            _youtubeActivePlaylist.value = page.copy(title = item.title.ifBlank { page.title })
+            _isLoadingYoutubePlaylist.value = false
+            if (page.errorMessage != null) {
+                showToast(page.errorMessage)
+            }
+        }
+    }
+
+    fun loadMoreYouTubePlaylistItems() {
+        val current = _youtubeActivePlaylist.value ?: return
+        val nextToken = current.nextPageToken ?: return
+        if (_isLoadingYoutubePlaylist.value) return
+        viewModelScope.launch {
+            _isLoadingYoutubePlaylist.value = true
+            val nextPage = youtubeMusicProvider.resolvePlaylistPage(current.externalUrl, pageToken = nextToken)
+            if (nextPage.errorMessage == null) {
+                _youtubeActivePlaylist.value = current.copy(
+                    items = current.items + nextPage.items,
+                    nextPageToken = nextPage.nextPageToken,
+                    unavailableCount = current.unavailableCount + nextPage.unavailableCount
+                )
+            } else {
+                showToast(nextPage.errorMessage)
+            }
+            _isLoadingYoutubePlaylist.value = false
+        }
+    }
+
+    fun closeYouTubePlaylist() {
+        _youtubeActivePlaylist.value = null
+    }
+
     // Enrichment Wizard
     fun openEnrichmentWizard() {
         enrichmentCoordinator.resetToOverview(allTracks.value)
@@ -878,9 +920,23 @@ class LumeViewModel(
     }
 
     fun requestSpotifyConnect() = spotifyController.requestConnect()
+
+    fun handleSpotifyOAuthCallback(callbackUri: String) {
+        viewModelScope.launch {
+            val ok = spotifyController.handleOAuthCallback(callbackUri)
+            showToast(if (ok) "Spotify conectado via OAuth PKCE" else "Não foi possível concluir o login do Spotify")
+        }
+    }
+
     fun reconnectSpotify() {
-        spotifyController.reconnect()
-        showToast("Reconectando ao Spotify...")
+        viewModelScope.launch {
+            val refreshed = spotifyController.refreshAccessTokenIfNeeded()
+            if (refreshed) {
+                showToast("Sessão Spotify renovada")
+            } else {
+                spotifyController.requestConnect()
+            }
+        }
     }
 
     fun disconnectSpotify() {
@@ -892,6 +948,10 @@ class LumeViewModel(
         if (!spotifyController.openSpotifyApp()) {
             showToast("Não foi possível abrir o Spotify")
         }
+    }
+
+    fun openSpotifySearch(query: String) {
+        spotifyController.openSpotifySearch(query)
     }
 
     fun showToast(message: String) {

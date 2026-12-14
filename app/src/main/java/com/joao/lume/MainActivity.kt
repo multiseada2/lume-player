@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         is SystemActionEvent.LaunchBackupExport -> {
-                            backupExportLauncher.launch("lume_backup_v2.json")
+                            backupExportLauncher.launch("lume_backup_v3.json")
                         }
                         SystemActionEvent.LaunchBackupImport -> {
                             backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
                 viewModel.refreshLibrary()
             }
         }
-        // V2 perf/UX fix: silent status refresh on resume (no spurious toast)
+        // Silent status refresh on resume (no spurious toast)
         viewModel.refreshSpotifyStatus(silent = true)
     }
 
@@ -160,6 +160,10 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false) == true) {
             viewModel.openNowPlaying()
+        }
+        val dataUri = intent?.data
+        if (dataUri != null && dataUri.scheme == "lume" && dataUri.host == "spotify-callback") {
+            viewModel.handleSpotifyOAuthCallback(dataUri.toString())
         }
     }
 

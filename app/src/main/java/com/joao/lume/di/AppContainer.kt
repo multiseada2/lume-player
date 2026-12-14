@@ -19,8 +19,8 @@ import com.joao.lume.data.settings.StorageManagerHelper
 import com.joao.lume.data.youtube.YouTubeMusicProvider
 import com.joao.lume.domain.provider.MultiSourceMusicHub
 import com.joao.lume.playback.PlaybackController
+import com.joao.lume.spotify.OfficialSpotifyController
 import com.joao.lume.spotify.SpotifyController
-import com.joao.lume.spotify.StubSpotifyController
 import com.joao.lume.ui.theme.ArtworkPaletteExtractor
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
@@ -75,7 +75,7 @@ class AppContainer(context: Context) {
     val storageManager: StorageManagerHelper = StorageManagerHelper(appContext, imageLoader)
     val backupManager: LumeBackupManager = LumeBackupManager(appContext, database.lumeDao(), preferencesRepository)
 
-    private val spotifyImpl: StubSpotifyController = StubSpotifyController(appContext, secureTokenStore)
+    private val spotifyImpl: OfficialSpotifyController = OfficialSpotifyController(appContext, secureTokenStore, okHttpClient)
     val spotifyController: SpotifyController = spotifyImpl
     val youtubeMusicProvider: YouTubeMusicProvider = YouTubeMusicProvider(
         context = appContext,

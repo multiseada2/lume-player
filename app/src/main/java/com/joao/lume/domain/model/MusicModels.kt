@@ -3,9 +3,16 @@ package com.joao.lume.domain.model
 import android.net.Uri
 import java.io.File
 
-enum class TrackSource {
-    LOCAL,
-    SPOTIFY
+enum class TrackSource(val label: String) {
+    LOCAL("Local"),
+    SPOTIFY("Spotify"),
+    YOUTUBE_MUSIC("YouTube Music")
+}
+
+enum class MetadataEditOrigin(val label: String) {
+    ORIGINAL("Original do arquivo"),
+    APP_DB_ONLY("Editado no app (BD local)"),
+    FILE_WRITTEN("Gravado no arquivo")
 }
 
 enum class MetadataIssue {
@@ -35,23 +42,41 @@ data class Track(
     val title: String,
     val artist: String,
     val album: String,
+    val albumArtist: String = "",
+    val genre: String = "",
+    val composer: String = "",
     val albumId: Long,
     val durationMs: Long,
     val trackNumber: Int,
+    val discNumber: Int = 0,
     val year: Int,
     val dateAddedSec: Long,
     val albumArtUri: Uri?,
     val artworkWidth: Int = 0,
     val artworkHeight: Int = 0,
     val hasValidArt: Boolean = false,
+    val filePath: String? = null,
+    val mimeType: String? = null,
     val enrichedCoverPath: String? = null,
+    val hasValidEnrichedCover: Boolean = false,
     val enrichedArtist: String? = null,
     val enrichedAlbum: String? = null,
     val enrichedTitle: String? = null,
+    val enrichedAlbumArtist: String? = null,
+    val enrichedGenre: String? = null,
+    val enrichedYear: Int? = null,
+    val enrichedTrackNumber: Int? = null,
+    val enrichedDiscNumber: Int? = null,
+    val enrichedComposer: String? = null,
+    val metadataOrigin: MetadataEditOrigin = MetadataEditOrigin.ORIGINAL,
+    val backupFilePath: String? = null,
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
     val lastPlayedAt: Long = 0L,
-    val source: TrackSource = TrackSource.LOCAL
+    val source: TrackSource = TrackSource.LOCAL,
+    val externalUrl: String? = null,
+    val youtubeMusicUrl: String? = null,
+    val precomputedMetadataIssues: Set<MetadataIssue>? = null
 ) {
     val displayTitle: String
         get() = enrichedTitle?.takeIf { it.isNotBlank() } ?: title.ifBlank { "Faixa sem título" }
@@ -66,18 +91,72 @@ data class Track(
             ?: album.takeUnless { isUnknownMetadata(it) }
             ?: "Álbum desconhecido"
 
+    val displayAlbumArtist: String
+        get() = enrichedAlbumArtist?.takeIf { it.isNotBlank() }
+            ?: albumArtist.takeUnless { isUnknownMetadata(it) }
+            ?: displayArtist
+
+    val displayGenre: String
+        get() = enrichedGenre?.takeIf { it.isNotBlank() } ?: genre
+
+    val displayComposer: String
+        get() = enrichedComposer?.takeIf { it.isNotBlank() } ?: composer
+
+    val displayYear: Int
+        get() = enrichedYear?.takeIf { it > 0 } ?: year
+
+    val displayTrackNumber: Int
+        get() = enrichedTrackNumber?.takeIf { it > 0 } ?: trackNumber
+
+    val displayDiscNumber: Int
+        get() = enrichedDiscNumber?.takeIf { it > 0 } ?: discNumber
+
+    val folderPath: String
+        get() = filePath?.substringBeforeLast('/')?.ifBlank { "Armazenamento interno" }
+            ?: "Armazenamento interno"
+
+    /**
+     * Zero-I/O artwork model resolution.
+     * [hasValidEnrichedCover] is validated off-thread when merging Room overrides.
+     */
     val effectiveArtworkModel: Any?
         get() {
-            val localFile = enrichedCoverPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
-            return localFile ?: if (hasValidArt) albumArtUri else null
+            if (hasValidEnrichedCover && !enrichedCoverPath.isNullOrBlank()) {
+                return File(enrichedCoverPath)
+            }
+            return if (hasValidArt) albumArtUri else null
         }
 
     val artworkKey: String
-        get() = enrichedCoverPath?.let { "file:$it" } ?: "album:$albumId:$id"
+        get() = if (hasValidEnrichedCover && !enrichedCoverPath.isNullOrBlank()) {
+            "file:$enrichedCoverPath"
+        } else {
+            "album:$albumId:$id"
+        }
 
     val metadataIssues: Set<MetadataIssue>
-        get() = buildSet {
-            val hasEnrichedCover = enrichedCoverPath?.let { File(it).exists() } == true
+        get() = precomputedMetadataIssues ?: computeMetadataIssues(
+            hasEnrichedCover = hasValidEnrichedCover,
+            hasValidArt = hasValidArt,
+            artworkWidth = artworkWidth,
+            artworkHeight = artworkHeight,
+            enrichedArtist = enrichedArtist,
+            artist = artist,
+            enrichedAlbum = enrichedAlbum,
+            album = album
+        )
+
+    companion object {
+        fun computeMetadataIssues(
+            hasEnrichedCover: Boolean,
+            hasValidArt: Boolean,
+            artworkWidth: Int,
+            artworkHeight: Int,
+            enrichedArtist: String?,
+            artist: String,
+            enrichedAlbum: String?,
+            album: String
+        ): Set<MetadataIssue> = buildSet {
             if (!hasEnrichedCover) {
                 if (!hasValidArt) {
                     add(MetadataIssue.MISSING_ARTWORK)
@@ -93,7 +172,6 @@ data class Track(
             }
         }
 
-    companion object {
         fun isUnknownMetadata(value: String?): Boolean {
             if (value.isNullOrBlank()) return true
             val normalized = value.trim().lowercase()
@@ -107,6 +185,19 @@ data class Track(
         }
     }
 }
+
+data class ExternalMusicItem(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val artworkUrl: String? = null,
+    val externalUrl: String,
+    val source: TrackSource,
+    val durationMs: Long = 0L,
+    val isPlaylist: Boolean = false,
+    val linkedLocalTrackId: String? = null
+)
 
 data class AlbumSummary(
     val key: String,
@@ -122,10 +213,14 @@ data class ArtistSummary(
     val key: String,
     val name: String,
     val artworkModel: Any?,
+    val customImagePath: String? = null,
     val albumCount: Int,
     val trackCount: Int,
     val tracks: List<Track>
-)
+) {
+    val effectiveArtworkModel: Any?
+        get() = customImagePath?.takeIf { it.isNotBlank() }?.let(::File) ?: artworkModel
+}
 
 data class LocalPlaylist(
     val id: Long,
@@ -146,5 +241,6 @@ data class PlaybackState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val playbackSpeed: Float = 1.0f,
-    val isConnected: Boolean = false
+    val isConnected: Boolean = false,
+    val activeSource: TrackSource = TrackSource.LOCAL
 )

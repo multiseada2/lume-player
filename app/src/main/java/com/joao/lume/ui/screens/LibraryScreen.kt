@@ -98,15 +98,24 @@ fun LibraryScreen(
     onCreatePlaylist: (String) -> Unit,
     onDeletePlaylist: (LocalPlaylist) -> Unit,
     onOpenEnrichment: () -> Unit,
+    onBatchEditTracks: (List<Track>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalDynamicPalette.current
     var drilldown by remember { mutableStateOf<LibraryDrilldown?>(null) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedTrackIds by remember { mutableStateOf(setOf<String>()) }
+    var visibleTrackLimit by remember(tracks.size, sortOption) { mutableStateOf(80) }
 
-    BackHandler(enabled = drilldown != null) {
-        drilldown = null
+    BackHandler(enabled = drilldown != null || isSelectionMode) {
+        if (isSelectionMode) {
+            isSelectionMode = false
+            selectedTrackIds = emptySet()
+        } else {
+            drilldown = null
+        }
     }
 
     val activeDrill = drilldown
@@ -128,7 +137,7 @@ fun LibraryScreen(
                 val artist = artists.find { it.key == activeDrill.key }
                 title = artist?.name ?: "Artista"
                 subtitle = artist?.let { "${it.albumCount} álbuns  •  ${it.trackCount} faixas" }.orEmpty()
-                coverModel = artist?.artworkModel
+                coverModel = artist?.effectiveArtworkModel
                 detailTracks = artist?.tracks.orEmpty()
             }
             is LibraryDrilldown.Playlist -> {
@@ -277,34 +286,110 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${tracks.size} músicas  •  ${sortOption.label}",
+                                text = if (isSelectionMode) {
+                                    "${selectedTrackIds.size} selecionadas"
+                                } else {
+                                    "${tracks.size} músicas  •  ${sortOption.label}"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = LumePalette.TextSecondary
                             )
-                            Text(
-                                text = "Aleatório",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = palette.accent,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onShuffleTracks(tracks) }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (isSelectionMode && selectedTrackIds.isNotEmpty()) {
+                                    Text(
+                                        text = "Editar (${selectedTrackIds.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = palette.accent,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                val chosen = tracks.filter { it.id in selectedTrackIds }
+                                                isSelectionMode = false
+                                                selectedTrackIds = emptySet()
+                                                onBatchEditTracks(chosen)
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Text(
+                                    text = if (isSelectionMode) "Cancelar" else "Selecionar",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = LumePalette.TextSecondary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            isSelectionMode = !isSelectionMode
+                                            if (!isSelectionMode) selectedTrackIds = emptySet()
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                                if (!isSelectionMode) {
+                                    Text(
+                                        text = "Aleatório",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = palette.accent,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { onShuffleTracks(tracks) }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
+                    val pagedTracks = tracks.take(visibleTrackLimit)
                     itemsIndexed(
-                        items = tracks,
+                        items = pagedTracks,
                         key = { _, item -> "song_${item.id}" },
                         contentType = { _, _ -> "track_row" }
                     ) { index, track ->
-                        TrackListRow(
-                            track = track,
-                            isCurrent = playbackState.currentTrack?.id == track.id,
-                            isPlaying = playbackState.isPlaying,
-                            onClick = { onPlayTracks(tracks, index) },
-                            onMoreClick = { onTrackOptions(track) }
-                        )
+                        // Incremental pagination trigger when approaching end of loaded window
+                        if (index == pagedTracks.lastIndex && pagedTracks.size < tracks.size) {
+                            androidx.compose.runtime.LaunchedEffect(pagedTracks.size) {
+                                visibleTrackLimit += 80
+                            }
+                        }
+                        if (isSelectionMode) {
+                            val checked = track.id in selectedTrackIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedTrackIds = if (checked) {
+                                            selectedTrackIds - track.id
+                                        } else {
+                                            selectedTrackIds + track.id
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                androidx.compose.material3.Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        selectedTrackIds = if (checked) {
+                                            selectedTrackIds - track.id
+                                        } else {
+                                            selectedTrackIds + track.id
+                                        }
+                                    }
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(track.displayTitle, color = LumePalette.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(track.displayArtist, style = MaterialTheme.typography.bodySmall, color = LumePalette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        } else {
+                            TrackListRow(
+                                track = track,
+                                isCurrent = playbackState.currentTrack?.id == track.id,
+                                isPlaying = playbackState.isPlaying,
+                                onClick = { onPlayTracks(tracks, index) },
+                                onMoreClick = { onTrackOptions(track) }
+                            )
+                        }
                     }
                 }
             }

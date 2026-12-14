@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +65,7 @@ fun HomeScreen(
     onShuffleAll: () -> Unit,
     onTrackOptions: (Track) -> Unit,
     onOpenEnrichment: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -111,8 +113,18 @@ fun HomeScreen(
                     )
                 }
 
-                if (tracks.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Rounded.Settings,
+                            contentDescription = "Configurações",
+                            tint = LumePalette.TextPrimary
+                        )
+                    }
+                    if (tracks.isNotEmpty()) {
                         IconButton(onClick = onRefresh) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,

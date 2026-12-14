@@ -5,10 +5,19 @@ import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.joao.lume.data.artwork.ArtworkSearchClient
+import com.joao.lume.data.backup.LumeBackupManager
 import com.joao.lume.data.enrichment.MetadataEnrichmentClient
 import com.joao.lume.data.local.LumeDatabase
 import com.joao.lume.data.mediastore.MediaStoreMusicScanner
+import com.joao.lume.data.metadata.AudioTagWriter
+import com.joao.lume.data.provider.LocalMusicProvider
 import com.joao.lume.data.repository.MusicRepository
+import com.joao.lume.data.settings.LumePreferencesRepository
+import com.joao.lume.data.settings.SecureTokenStore
+import com.joao.lume.data.settings.StorageManagerHelper
+import com.joao.lume.data.youtube.YouTubeMusicProvider
+import com.joao.lume.domain.provider.MultiSourceMusicHub
 import com.joao.lume.playback.PlaybackController
 import com.joao.lume.spotify.SpotifyController
 import com.joao.lume.spotify.StubSpotifyController
@@ -33,7 +42,7 @@ class AppContainer(context: Context) {
         }
         .memoryCache {
             MemoryCache.Builder()
-                .maxSizePercent(appContext, 0.22)
+                .maxSizePercent(appContext, 0.20)
                 .build()
         }
         .diskCache {
@@ -44,11 +53,42 @@ class AppContainer(context: Context) {
         }
         .build()
 
+    val preferencesRepository: LumePreferencesRepository = LumePreferencesRepository(appContext)
+    val secureTokenStore: SecureTokenStore = SecureTokenStore(appContext)
     val database: LumeDatabase = LumeDatabase.create(appContext)
     val scanner: MediaStoreMusicScanner = MediaStoreMusicScanner(appContext)
-    val musicRepository: MusicRepository = MusicRepository(scanner, database.lumeDao())
-    val playbackController: PlaybackController = PlaybackController(appContext, musicRepository)
+    val musicRepository: MusicRepository = MusicRepository(
+        context = appContext,
+        scanner = scanner,
+        dao = database.lumeDao(),
+        preferencesRepository = preferencesRepository
+    )
+    val playbackController: PlaybackController = PlaybackController(
+        context = appContext,
+        musicRepository = musicRepository,
+        preferencesRepository = preferencesRepository
+    )
     val paletteExtractor: ArtworkPaletteExtractor = ArtworkPaletteExtractor(appContext, imageLoader)
     val enrichmentClient: MetadataEnrichmentClient = MetadataEnrichmentClient(appContext, okHttpClient)
-    val spotifyController: SpotifyController = StubSpotifyController(appContext)
+    val audioTagWriter: AudioTagWriter = AudioTagWriter(appContext)
+    val artworkSearchClient: ArtworkSearchClient = ArtworkSearchClient(appContext, okHttpClient, secureTokenStore)
+    val storageManager: StorageManagerHelper = StorageManagerHelper(appContext, imageLoader)
+    val backupManager: LumeBackupManager = LumeBackupManager(appContext, database.lumeDao(), preferencesRepository)
+
+    private val spotifyImpl: StubSpotifyController = StubSpotifyController(appContext, secureTokenStore)
+    val spotifyController: SpotifyController = spotifyImpl
+    val youtubeMusicProvider: YouTubeMusicProvider = YouTubeMusicProvider(
+        context = appContext,
+        httpClient = okHttpClient,
+        dao = database.lumeDao(),
+        tokenStore = secureTokenStore,
+        preferencesRepository = preferencesRepository
+    )
+    val localMusicProvider: LocalMusicProvider = LocalMusicProvider(musicRepository)
+
+    val musicHub: MultiSourceMusicHub = MultiSourceMusicHub(
+        localProvider = localMusicProvider,
+        spotifyProvider = spotifyImpl,
+        youtubeMusicProvider = youtubeMusicProvider
+    )
 }

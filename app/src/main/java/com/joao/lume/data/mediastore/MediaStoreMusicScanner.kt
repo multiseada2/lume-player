@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import com.joao.lume.data.settings.LumeSettings
 import com.joao.lume.domain.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -22,7 +23,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Reads real local audio files from Android MediaStore.
- * Never returns fabricated/sample tracks; dynamically checks audio read permissions on every scan.
+ * Respects V2 user library settings (monitored folders, ignored folders, min duration, hidden files)
+ * and avoids redundant artwork inspection per album.
  */
 class MediaStoreMusicScanner(private val context: Context) {
 
@@ -65,7 +67,7 @@ class MediaStoreMusicScanner(private val context: Context) {
         }
     }
 
-    suspend fun scanTracks(): ScanResult = withContext(Dispatchers.IO) {
+    suspend fun scanTracks(settings: LumeSettings = LumeSettings()): ScanResult = withContext(Dispatchers.IO) {
         if (!hasAudioPermission()) {
             return@withContext ScanResult.PermissionRequired
         }
@@ -76,7 +78,7 @@ class MediaStoreMusicScanner(private val context: Context) {
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         }
 
-        val projection = arrayOf(
+        val projectionList = mutableListOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
@@ -85,20 +87,35 @@ class MediaStoreMusicScanner(private val context: Context) {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.TRACK,
             MediaStore.Audio.Media.YEAR,
-            MediaStore.Audio.Media.DATE_ADDED
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.COMPOSER,
+            MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.DISPLAY_NAME
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            projectionList.add(MediaStore.Audio.Media.RELATIVE_PATH)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            projectionList.add(MediaStore.Audio.Media.ALBUM_ARTIST)
+            projectionList.add(MediaStore.Audio.Media.GENRE)
+            projectionList.add(MediaStore.Audio.Media.DISC_NUMBER)
+        }
 
+        val minDurationMs = (settings.minTrackDurationSec.coerceAtLeast(1) * 1000L).toString()
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ?"
-        val selectionArgs = arrayOf("5000")
+        val selectionArgs = arrayOf(minDurationMs)
         val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
 
         val tracks = mutableListOf<Track>()
+        // Keyed by albumId when > 0, or negative mediaId when albumId == 0 (fixes V1 collision bug)
         val albumArtBoundsCache = HashMap<Long, ArtInspection>()
+        val ignoredLower = settings.ignoredFolders.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val monitoredLower = settings.monitoredFolders.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
 
         try {
             context.contentResolver.query(
                 collection,
-                projection,
+                projectionList.toTypedArray(),
                 selection,
                 selectionArgs,
                 sortOrder
@@ -112,17 +129,59 @@ class MediaStoreMusicScanner(private val context: Context) {
                 val trackCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
                 val yearCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
                 val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val composerCol = cursor.getColumnIndex(MediaStore.Audio.Media.COMPOSER)
+                val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+                val displayNameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                } else -1
+                val albumArtistCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
+                } else -1
+                val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+                } else -1
+                val discCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.DISC_NUMBER)
+                } else -1
 
                 while (cursor.moveToNext()) {
                     val mediaId = cursor.getLong(idCol)
+                    val displayName = if (displayNameCol >= 0) cursor.getString(displayNameCol).orEmpty() else ""
+                    val relativePath = if (relPathCol >= 0) cursor.getString(relPathCol).orEmpty() else ""
+                    val fullPath = "$relativePath$displayName".trim()
+
+                    // Hidden files filter
+                    if (!settings.showHiddenFiles) {
+                        if (displayName.startsWith(".") || relativePath.split('/').any { it.startsWith(".") }) {
+                            continue
+                        }
+                    }
+
+                    // Ignored & monitored folder filters
+                    val pathLower = relativePath.lowercase()
+                    if (ignoredLower.any { pathLower.contains(it) }) continue
+                    if (monitoredLower.isNotEmpty() && monitoredLower.none { pathLower.contains(it) }) continue
+
                     val title = cursor.getString(titleCol).orEmpty().trim()
                     val artist = cursor.getString(artistCol).orEmpty().trim()
                     val album = cursor.getString(albumCol).orEmpty().trim()
                     val albumId = cursor.getLong(albumIdCol)
                     val durationMs = cursor.getLong(durationCol).coerceAtLeast(0L)
-                    val trackNum = cursor.getInt(trackCol) % 1000
+                    val rawTrack = cursor.getInt(trackCol)
+                    val trackNum = rawTrack % 1000
+                    val discFromTrack = rawTrack / 1000
+                    val discNum = if (discCol >= 0) {
+                        cursor.getString(discCol)?.substringBefore('/')?.toIntOrNull() ?: discFromTrack
+                    } else {
+                        discFromTrack
+                    }
                     val year = cursor.getInt(yearCol).coerceAtLeast(0)
                     val dateAdded = cursor.getLong(dateAddedCol).coerceAtLeast(0L)
+                    val composer = if (composerCol >= 0) cursor.getString(composerCol).orEmpty().trim() else ""
+                    val mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                    val albumArtist = if (albumArtistCol >= 0) cursor.getString(albumArtistCol).orEmpty().trim() else ""
+                    val genre = if (genreCol >= 0) cursor.getString(genreCol).orEmpty().trim() else ""
 
                     val contentUri = ContentUris.withAppendedId(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -134,7 +193,8 @@ class MediaStoreMusicScanner(private val context: Context) {
                         null
                     }
 
-                    val artInspection = albumArtBoundsCache.getOrPut(albumId) {
+                    val cacheKey = if (albumId > 0L) albumId else -mediaId
+                    val artInspection = albumArtBoundsCache.getOrPut(cacheKey) {
                         inspectArtwork(albumArtUri, contentUri)
                     }
 
@@ -145,15 +205,21 @@ class MediaStoreMusicScanner(private val context: Context) {
                         title = title,
                         artist = artist,
                         album = album,
+                        albumArtist = albumArtist,
+                        genre = genre,
+                        composer = composer,
                         albumId = albumId,
                         durationMs = durationMs,
                         trackNumber = trackNum,
+                        discNumber = discNum.coerceAtLeast(0),
                         year = year,
                         dateAddedSec = dateAdded,
                         albumArtUri = albumArtUri,
                         artworkWidth = artInspection.width,
                         artworkHeight = artInspection.height,
-                        hasValidArt = artInspection.hasArt
+                        hasValidArt = artInspection.hasArt,
+                        filePath = fullPath.ifBlank { null },
+                        mimeType = mimeType
                     )
                 }
             }
@@ -166,7 +232,6 @@ class MediaStoreMusicScanner(private val context: Context) {
     }
 
     private fun inspectArtwork(albumArtUri: Uri?, trackUri: Uri): ArtInspection {
-        // First inspect standard album art URI via bounds-only decode (no pixel allocation!)
         if (albumArtUri != null) {
             try {
                 context.contentResolver.openInputStream(albumArtUri)?.use { stream ->
@@ -181,7 +246,6 @@ class MediaStoreMusicScanner(private val context: Context) {
             }
         }
 
-        // Fallback: inspect embedded artwork directly inside the audio file tags
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, trackUri)

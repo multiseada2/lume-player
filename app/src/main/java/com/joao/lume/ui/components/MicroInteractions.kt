@@ -428,7 +428,9 @@ fun formatDurationMs(durationMs: Long): String {
 }
 
 /**
- * Album cover loader via Coil 3 with clean vector placeholder (never emoji, never blank white flash).
+ * Optimized V2 album cover loader via Coil 3 AsyncImage (no SubcomposeAsyncImage overhead)
+ * with explicit decode size cap to avoid loading oversized covers into RAM, and respects
+ * the user's "Exibição de capas" setting.
  */
 @Composable
 fun ArtworkThumbnail(
@@ -436,49 +438,36 @@ fun ArtworkThumbnail(
     contentDescription: String?,
     shape: Shape = RoundedCornerShape(12.dp),
     iconSize: Dp = 24.dp,
+    decodeSizePx: Int = 256,
     modifier: Modifier = Modifier
 ) {
+    val showArtwork = com.joao.lume.ui.theme.LocalShowArtwork.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+
     Box(
         modifier = modifier
             .clip(shape)
             .background(LumePalette.SurfaceMedium),
         contentAlignment = Alignment.Center
     ) {
-        if (model == null) {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = contentDescription,
-                tint = LumePalette.TextTertiary,
-                modifier = Modifier.size(iconSize)
-            )
-        } else {
-            SubcomposeAsyncImage(
-                model = model,
+        Icon(
+            imageVector = Icons.Rounded.MusicNote,
+            contentDescription = contentDescription,
+            tint = LumePalette.TextTertiary,
+            modifier = Modifier.size(iconSize)
+        )
+        if (showArtwork && model != null) {
+            val request = remember(model, decodeSizePx) {
+                coil3.request.ImageRequest.Builder(context)
+                    .data(model)
+                    .size(decodeSizePx, decodeSizePx)
+                    .build()
+            }
+            coil3.compose.AsyncImage(
+                model = request,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                loading = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(LumePalette.SurfaceMedium)
-                    )
-                },
-                error = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(LumePalette.SurfaceMedium),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = contentDescription,
-                            tint = LumePalette.TextTertiary,
-                            modifier = Modifier.size(iconSize)
-                        )
-                    }
-                }
+                modifier = Modifier.fillMaxSize()
             )
         }
     }

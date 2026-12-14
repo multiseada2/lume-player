@@ -2,8 +2,8 @@ pluginManagement {
     repositories {
         maven(url = uri("local-maven"))
         google()
-        maven(url = "https://repo1.maven.org/maven2/")
         maven(url = "https://maven-central.storage-download.googleapis.com/maven2/")
+        maven(url = "https://repo1.maven.org/maven2/")
     }
 }
 
@@ -12,8 +12,8 @@ dependencyResolutionManagement {
     repositories {
         maven(url = uri("local-maven"))
         google()
-        maven(url = "https://repo1.maven.org/maven2/")
         maven(url = "https://maven-central.storage-download.googleapis.com/maven2/")
+        maven(url = "https://repo1.maven.org/maven2/")
     }
 }
 

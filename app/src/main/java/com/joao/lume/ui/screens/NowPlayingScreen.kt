@@ -78,6 +78,7 @@ import com.joao.lume.ui.glass.liquidGlass
 import com.joao.lume.ui.theme.LocalDynamicPalette
 import com.joao.lume.ui.theme.LocalReducedMotion
 import com.joao.lume.ui.theme.LumePalette
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
@@ -95,6 +96,7 @@ private val PlaybackSpeedSteps = listOf(0.75f, 1.0f, 1.25f, 1.5f)
 @Composable
 fun NowPlayingScreen(
     playbackState: PlaybackState,
+    positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onDismiss: () -> Unit,
@@ -284,9 +286,9 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Interactive thickening scrubber + rolling tabular digits
-            InteractiveScrubberBar(
-                positionMs = playbackState.positionMs,
+            // Interactive thickening scrubber + rolling tabular digits (isolated 250ms recomposition scope)
+            LiveNowPlayingScrubber(
+                positionMsFlow = positionMsFlow,
                 durationMs = playbackState.durationMs,
                 accentColor = palette.accent,
                 onSeek = onSeek
@@ -624,4 +626,20 @@ private fun EditableQueueSheet(
             }
         }
     }
+}
+
+@Composable
+private fun LiveNowPlayingScrubber(
+    positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
+    durationMs: Long,
+    accentColor: Color,
+    onSeek: (Long) -> Unit
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    InteractiveScrubberBar(
+        positionMs = positionMs,
+        durationMs = durationMs,
+        accentColor = accentColor,
+        onSeek = onSeek
+    )
 }

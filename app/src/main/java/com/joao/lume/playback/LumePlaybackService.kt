@@ -3,6 +3,7 @@ package com.joao.lume.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.graphics.toArgb
@@ -21,6 +22,7 @@ import coil3.toBitmap
 import com.joao.lume.LumeApplication
 import com.joao.lume.MainActivity
 import com.joao.lume.R
+import com.joao.lume.data.settings.HeadsetDisconnectAction
 import com.joao.lume.ui.theme.LumePalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,12 +36,16 @@ import kotlinx.coroutines.withContext
 
 /**
  * Foreground Media3 playback service hosting ExoPlayer + MediaSession + Android 16 Live Updates.
- * Supports lock screen controls, headset/Bluetooth buttons, Android Auto media session discovery,
- * gapless local playback, and automatic fallback when Live Updates are unsupported.
+ * V2 additions:
+ * - Real LoudnessEnhancer volume normalization (strictly for local tracks)
+ * - Gapless playback configuration
+ * - Reactive settings integration (headset disconnect, Live Updates, volume normalization)
  */
 class LumePlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
     private lateinit var liveUpdateManager: LiveUpdateNotificationManager
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -51,6 +57,8 @@ class LumePlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         liveUpdateManager = LiveUpdateNotificationManager(this)
+        val app = applicationContext as? LumeApplication
+        val initialSettings = app?.container?.preferencesRepository?.settings?.value
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -58,10 +66,13 @@ class LumePlaybackService : MediaSessionService() {
             .build()
 
         val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(audioAttributes, true)
-            .setHandleAudioBecomingNoisy(true)
+            .setAudioAttributes(audioAttributes, initialSettings?.audioFocusEnabled ?: true)
+            .setHandleAudioBecomingNoisy(
+                (initialSettings?.onHeadsetDisconnect ?: HeadsetDisconnectAction.PAUSE) == HeadsetDisconnectAction.PAUSE
+            )
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        exoPlayer = player
 
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
             .setChannelId(MEDIA_CHANNEL_ID)
@@ -86,7 +97,29 @@ class LumePlaybackService : MediaSessionService() {
             .build()
         mediaSession = session
 
+        // React to live settings changes (normalization, gapless, headset disconnect, Live Updates)
+        app?.container?.preferencesRepository?.settings?.let { settingsFlow ->
+            serviceScope.launch {
+                settingsFlow.collect { settings ->
+                    player.setHandleAudioBecomingNoisy(
+                        settings.onHeadsetDisconnect == HeadsetDisconnectAction.PAUSE
+                    )
+                    player.pauseAtEndOfMediaItems = !settings.gaplessPlayback
+                    applyVolumeNormalization(player.audioSessionId, settings.volumeNormalization)
+                    if (!settings.liveUpdatesEnabled) {
+                        liveUpdateJob?.cancel()
+                        liveUpdateManager.cancel()
+                    }
+                }
+            }
+        }
+
         player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                val normalize = app?.container?.preferencesRepository?.settings?.value?.volumeNormalization ?: false
+                applyVolumeNormalization(audioSessionId, normalize)
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 refreshArtAndPushLiveUpdate(player)
             }
@@ -111,6 +144,23 @@ class LumePlaybackService : MediaSessionService() {
                 }
             }
         })
+    }
+
+    private fun applyVolumeNormalization(audioSessionId: Int, enabled: Boolean) {
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
+        try {
+            if (!enabled) {
+                loudnessEnhancer?.enabled = false
+                return
+            }
+            val enhancer = loudnessEnhancer ?: LoudnessEnhancer(audioSessionId).also {
+                loudnessEnhancer = it
+            }
+            enhancer.setTargetGain(NORMALIZATION_GAIN_MB)
+            enhancer.enabled = true
+        } catch (_: Throwable) {
+            // Audio effect unavailable on this device/codec; degrade gracefully
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -144,8 +194,11 @@ class LumePlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        val app = applicationContext as? LumeApplication
+        val allowBackground = app?.container?.preferencesRepository?.settings?.value?.backgroundPlayback ?: true
         val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+        if (!allowBackground || player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            player?.pause()
             liveUpdateManager.cancel()
             stopSelf()
         }
@@ -155,16 +208,29 @@ class LumePlaybackService : MediaSessionService() {
         liveUpdateJob?.cancel()
         liveUpdateManager.cancel()
         serviceScope.cancel()
+        try {
+            loudnessEnhancer?.release()
+        } catch (_: Throwable) {
+            // Ignore
+        }
+        loudnessEnhancer = null
         mediaSession?.run {
             player.release()
             release()
             mediaSession = null
         }
+        exoPlayer = null
         super.onDestroy()
     }
 
+    private fun isLiveUpdatesAllowed(): Boolean {
+        val app = applicationContext as? LumeApplication
+        return Build.VERSION.SDK_INT >= 36 &&
+            (app?.container?.preferencesRepository?.settings?.value?.liveUpdatesEnabled ?: true)
+    }
+
     private fun startLiveUpdateTicker(player: Player) {
-        if (Build.VERSION.SDK_INT < 36) return
+        if (!isLiveUpdatesAllowed()) return
         liveUpdateJob?.cancel()
         liveUpdateJob = serviceScope.launch {
             while (isActive && player.isPlaying) {
@@ -175,7 +241,7 @@ class LumePlaybackService : MediaSessionService() {
     }
 
     private fun refreshArtAndPushLiveUpdate(player: Player) {
-        if (Build.VERSION.SDK_INT < 36) return
+        if (!isLiveUpdatesAllowed()) return
         val artUri = player.currentMediaItem?.mediaMetadata?.artworkUri
         if (artUri == cachedArtUri) {
             pushLiveUpdateNow(player)
@@ -211,7 +277,7 @@ class LumePlaybackService : MediaSessionService() {
     }
 
     private fun pushLiveUpdateNow(player: Player) {
-        if (Build.VERSION.SDK_INT < 36) return
+        if (!isLiveUpdatesAllowed()) return
         val item = player.currentMediaItem
         if (item == null) {
             liveUpdateManager.cancel()
@@ -236,6 +302,7 @@ class LumePlaybackService : MediaSessionService() {
 
     companion object {
         private const val MEDIA_CHANNEL_ID = "lume_media_playback"
+        private const val NORMALIZATION_GAIN_MB = 350 // +3.5 dB subtle loudness leveling
         const val ACTION_TOGGLE_PLAY_PAUSE = "com.joao.lume.action.TOGGLE_PLAY_PAUSE"
         const val ACTION_SKIP_NEXT = "com.joao.lume.action.SKIP_NEXT"
         const val ACTION_SKIP_PREVIOUS = "com.joao.lume.action.SKIP_PREVIOUS"

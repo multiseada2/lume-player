@@ -21,19 +21,39 @@ val spotifyClientId: String = localProps
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 
+val googleCseApiKey: String = localProps
+    .getProperty("google.cse.api.key", "")
+    .trim()
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+
+val googleCseCx: String = localProps
+    .getProperty("google.cse.cx", "")
+    .trim()
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+
+val youtubeApiKey: String = localProps
+    .getProperty("youtube.api.key", "")
+    .trim()
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+
 android {
     namespace = "com.joao.lume"
     compileSdk = 36
-    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.joao.lume"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyClientId\"")
+        buildConfigField("String", "GOOGLE_CSE_API_KEY", "\"$googleCseApiKey\"")
+        buildConfigField("String", "GOOGLE_CSE_CX", "\"$googleCseCx\"")
+        buildConfigField("String", "YOUTUBE_API_KEY", "\"$youtubeApiKey\"")
     }
 
     buildTypes {
@@ -61,13 +81,18 @@ android {
             "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
             "-opt-in=androidx.compose.animation.ExperimentalSharedTransitionApi",
             "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
-            "-opt-in=androidx.media3.common.util.UnstableApi"
+            "-opt-in=androidx.media3.common.util.UnstableApi",
+            "-opt-in=kotlinx.coroutines.FlowPreview"
         )
     }
 
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
     packaging {
@@ -118,13 +143,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.guava)
     implementation(libs.kotlinx.serialization.json)
 
-    debugImplementation(libs.androidx.compose.ui.tooling)
-}
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 
-// VM sem socket Java funcional: javac precisa rodar no mesmo processo (sem worker daemon)
-tasks.withType<JavaCompile>().configureEach {
-    options.isFork = false
-    options.isIncremental = false
-    // Worker daemon nao conecta nesta VM; BuildConfig.java compilado manualmente
-    enabled = false
+    debugImplementation(libs.androidx.compose.ui.tooling)
 }

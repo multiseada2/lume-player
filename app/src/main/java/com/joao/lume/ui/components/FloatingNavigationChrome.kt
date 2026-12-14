@@ -65,6 +65,10 @@ import com.joao.lume.ui.theme.LocalReducedMotion
 import com.joao.lume.ui.theme.LumePalette
 import dev.chrisbanes.haze.HazeState
 
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 enum class LumeTab(
     val label: String,
     val selectedIcon: ImageVector,
@@ -73,6 +77,7 @@ enum class LumeTab(
     HOME("Início", Icons.Rounded.Home, Icons.Outlined.Home),
     LIBRARY("Biblioteca", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
     SPOTIFY("Spotify", Icons.Rounded.Radio, Icons.Outlined.Radio),
+    YOUTUBE_MUSIC("YT Music", Icons.Rounded.PlayCircle, Icons.Outlined.PlayCircle),
     SEARCH("Busca", Icons.Rounded.Search, Icons.Outlined.Search)
 }
 
@@ -203,6 +208,7 @@ fun LumeFloatingTabBar(
 @Composable
 fun LumeMiniPlayer(
     playbackState: PlaybackState,
+    positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
     hazeState: HazeState,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
@@ -213,8 +219,9 @@ fun LumeMiniPlayer(
 ) {
     val track = playbackState.currentTrack ?: return
     val palette = LocalDynamicPalette.current
+    val currentPos by positionMsFlow.collectAsStateWithLifecycle()
     val progress = if (playbackState.durationMs > 0L) {
-        (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
+        (currentPos.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }

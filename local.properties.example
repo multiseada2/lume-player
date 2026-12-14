@@ -3,6 +3,14 @@
 # sdk.dir=/caminho/para/android-sdk
 
 # Client ID do Spotify Developer (obtenha em https://developer.spotify.com/dashboard).
-# Deixe vazio se ainda não configurou: o Lume funcionará 100% offline e exibirá
-# a tela de configuração na aba Spotify.
+# Também pode ser configurado dentro do app (criptografado via Android Keystore).
 spotify.client.id=
+
+# Google Programmable Search Engine (opcional, para resultados do Google Imagens no buscador de capas).
+# Obtenha em https://programmablesearchengine.google.com/ e Google Cloud Console (Custom Search API).
+google.cse.api.key=
+google.cse.cx=
+
+# YouTube Data API v3 (opcional, para pesquisa inline na aba YouTube Music).
+# Sem esta chave, o Lume abre pesquisas e links diretamente no aplicativo/site oficial do YouTube Music.
+youtube.api.key=

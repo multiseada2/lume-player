@@ -6,13 +6,16 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -21,10 +24,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.joao.lume.data.settings.AccentPreset
+import com.joao.lume.data.settings.LumeSettings
+import com.joao.lume.data.settings.ThemeMode
 
 /**
  * Pure AMOLED dark palette (60% black/dark neutral, 30% dynamic cover atmosphere, 10% accent).
- * Zero generic purple/violet defaults; default idle accent is warm amber ("Lume").
+ * Also supports V2 Light and System theme modes + customizable accent presets.
  */
 object LumePalette {
     val PureBlack = Color(0xFF000000)
@@ -37,6 +43,12 @@ object LumePalette {
     val TextPrimary = Color(0xFFF7F5F2)
     val TextSecondary = Color(0xFFA7A39C)
     val TextTertiary = Color(0xFF706D68)
+
+    val LightBackground = Color(0xFFF7F6F3)
+    val LightSurfaceLow = Color(0xFFFFFFFF)
+    val LightSurfaceMedium = Color(0xFFECEAE4)
+    val LightTextPrimary = Color(0xFF161513)
+    val LightTextSecondary = Color(0xFF5D5952)
 
     val DefaultAccent = Color(0xFFF2A65A)
     val DefaultOnAccent = Color(0xFF140D05)
@@ -59,8 +71,15 @@ data class DynamicArtworkPalette(
     val sourceKey: String = "default"
 )
 
-val LocalDynamicPalette = staticCompositionLocalOf { DynamicArtworkPalette() }
+/**
+ * V2 perf fix: uses [compositionLocalOf] instead of [staticCompositionLocalOf] so animated
+ * palette transitions only recompose composables that actually read [LocalDynamicPalette],
+ * eliminating full-tree recomposition on every animation frame.
+ */
+val LocalDynamicPalette = compositionLocalOf { DynamicArtworkPalette() }
 val LocalReducedMotion = staticCompositionLocalOf { false }
+val LocalShowArtwork = compositionLocalOf { true }
+val LocalGlassOpacity = compositionLocalOf { 0.82f }
 
 fun isReducedMotionEnabled(context: Context): Boolean {
     return try {
@@ -76,8 +95,10 @@ fun isReducedMotionEnabled(context: Context): Boolean {
 }
 
 @Composable
-fun rememberAnimatedDynamicPalette(target: DynamicArtworkPalette): DynamicArtworkPalette {
-    val reducedMotion = LocalReducedMotion.current
+fun rememberAnimatedDynamicPalette(
+    target: DynamicArtworkPalette,
+    reducedMotion: Boolean
+): DynamicArtworkPalette {
     val spec = remember(reducedMotion) {
         if (reducedMotion) snap<Color>() else tween<Color>(durationMillis = 820, easing = FastOutSlowInEasing)
     }
@@ -188,39 +209,79 @@ private val LumeTypography = Typography(
 @Composable
 fun LumeTheme(
     dynamicPalette: DynamicArtworkPalette = DynamicArtworkPalette(),
+    settings: LumeSettings = LumeSettings(),
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
-    val animatedPalette = rememberAnimatedDynamicPalette(dynamicPalette)
+    val systemReducedMotion = remember(context) { isReducedMotionEnabled(context) }
+    val reducedMotion = systemReducedMotion || !settings.animationsEnabled
 
-    val colorScheme = darkColorScheme(
-        primary = animatedPalette.accent,
-        onPrimary = animatedPalette.onAccent,
-        primaryContainer = animatedPalette.ambientPrimary,
-        onPrimaryContainer = LumePalette.TextPrimary,
-        secondary = animatedPalette.ambientSecondary,
-        onSecondary = LumePalette.TextPrimary,
-        background = LumePalette.PureBlack,
-        onBackground = LumePalette.TextPrimary,
-        surface = LumePalette.PureBlack,
-        onSurface = LumePalette.TextPrimary,
-        surfaceVariant = LumePalette.SurfaceLow,
-        onSurfaceVariant = LumePalette.TextSecondary,
-        surfaceContainerLowest = LumePalette.PureBlack,
-        surfaceContainerLow = LumePalette.SurfaceLowest,
-        surfaceContainer = LumePalette.SurfaceLow,
-        surfaceContainerHigh = LumePalette.SurfaceMedium,
-        surfaceContainerHighest = LumePalette.SurfaceHigh,
-        outline = LumePalette.Hairline,
-        outlineVariant = Color(0x14FFFFFF),
-        error = LumePalette.Danger,
-        onError = LumePalette.PureBlack
-    )
+    val resolvedTargetPalette = remember(dynamicPalette, settings.accentPreset) {
+        if (settings.accentPreset == AccentPreset.DYNAMIC_ARTWORK) {
+            dynamicPalette
+        } else {
+            val fixedAccent = Color(settings.accentPreset.colorHex)
+            dynamicPalette.copy(
+                accent = fixedAccent,
+                onAccent = LumePalette.DefaultOnAccent
+            )
+        }
+    }
+
+    val animatedPalette = rememberAnimatedDynamicPalette(resolvedTargetPalette, reducedMotion)
+    val useDarkTheme = when (settings.themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+
+    val colorScheme = if (useDarkTheme) {
+        darkColorScheme(
+            primary = animatedPalette.accent,
+            onPrimary = animatedPalette.onAccent,
+            primaryContainer = animatedPalette.ambientPrimary,
+            onPrimaryContainer = LumePalette.TextPrimary,
+            secondary = animatedPalette.ambientSecondary,
+            onSecondary = LumePalette.TextPrimary,
+            background = LumePalette.PureBlack,
+            onBackground = LumePalette.TextPrimary,
+            surface = LumePalette.PureBlack,
+            onSurface = LumePalette.TextPrimary,
+            surfaceVariant = LumePalette.SurfaceLow,
+            onSurfaceVariant = LumePalette.TextSecondary,
+            surfaceContainerLowest = LumePalette.PureBlack,
+            surfaceContainerLow = LumePalette.SurfaceLowest,
+            surfaceContainer = LumePalette.SurfaceLow,
+            surfaceContainerHigh = LumePalette.SurfaceMedium,
+            surfaceContainerHighest = LumePalette.SurfaceHigh,
+            outline = LumePalette.Hairline,
+            outlineVariant = Color(0x14FFFFFF),
+            error = LumePalette.Danger,
+            onError = LumePalette.PureBlack
+        )
+    } else {
+        lightColorScheme(
+            primary = animatedPalette.accent,
+            onPrimary = LumePalette.LightTextPrimary,
+            primaryContainer = animatedPalette.accent.copy(alpha = 0.18f),
+            onPrimaryContainer = LumePalette.LightTextPrimary,
+            background = LumePalette.LightBackground,
+            onBackground = LumePalette.LightTextPrimary,
+            surface = LumePalette.LightBackground,
+            onSurface = LumePalette.LightTextPrimary,
+            surfaceVariant = LumePalette.LightSurfaceMedium,
+            onSurfaceVariant = LumePalette.LightTextSecondary,
+            outline = Color(0x22000000),
+            error = LumePalette.Danger,
+            onError = Color.White
+        )
+    }
 
     CompositionLocalProvider(
         LocalDynamicPalette provides animatedPalette,
-        LocalReducedMotion provides reducedMotion
+        LocalReducedMotion provides reducedMotion,
+        LocalShowArtwork provides settings.showArtwork,
+        LocalGlassOpacity provides settings.glassOpacity
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

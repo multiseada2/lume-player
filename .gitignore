@@ -11,3 +11,6 @@
 *.apk
 *.aab
 *.log
+*.jks
+*.keystore
+*.p12

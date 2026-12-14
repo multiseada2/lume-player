@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Radio
@@ -49,6 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -58,6 +62,7 @@ import com.joao.lume.domain.model.ExternalMusicItem
 import com.joao.lume.domain.model.PlaybackState
 import com.joao.lume.spotify.SpotifyAvailability
 import com.joao.lume.spotify.SpotifyConnectionStatus
+import com.joao.lume.spotify.SpotifyLibrarySnapshot
 import com.joao.lume.spotify.SpotifyOAuthPkce
 import com.joao.lume.ui.components.ArtworkThumbnail
 import com.joao.lume.ui.components.LumeSpectrum
@@ -69,12 +74,14 @@ private val SpotifyBrandGreen = Color(0xFF1ED760)
 /**
  * Spotify hub — Lume V3.1 unified design system:
  * - Same AMOLED/Light shell, subtle green service identifier, honest OAuth PKCE & external status
- * - Direct shortcut to Services Settings when Client ID is not configured
- * - Real Spotify Web API track search when OAuth PKCE is connected
+ * - Displays saved masked Client ID, one-tap Redirect URI copy, and direct shortcut to Services Settings
+ * - Displays real Spotify profile, playlists, saved tracks, and Web API search when OAuth PKCE is connected
  */
 @Composable
 fun SpotifyScreen(
     status: SpotifyConnectionStatus,
+    library: SpotifyLibrarySnapshot,
+    isLoadingLibrary: Boolean,
     playbackState: PlaybackState,
     searchResults: List<ExternalMusicItem>,
     isSearching: Boolean,
@@ -87,10 +94,13 @@ fun SpotifyScreen(
     onOpenServicesSettings: () -> Unit = {},
     onSearchSpotify: (String) -> Unit = {},
     onOpenSpotifyUrl: (String) -> Unit = {},
+    onNotify: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalLumeColors.current
     val settings = LocalLumeSettings.current
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
     var searchQuery by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -145,8 +155,52 @@ fun SpotifyScreen(
             }
         }
 
-        // Inline Web API Search when connected
+        // Connected account profile + search + real playlists & saved tracks
         if (status.isOAuthAuthenticated) {
+            library.profile?.let { profile ->
+                item(key = "spotify_profile") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.surface)
+                            .border(1.dp, colors.divider, RoundedCornerShape(18.dp))
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ArtworkThumbnail(
+                            model = profile.avatarUrl,
+                            contentDescription = profile.displayName,
+                            shape = CircleShape,
+                            decodeSizePx = 128,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = profile.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = buildString {
+                                    append("Conta Spotify conectada")
+                                    profile.product?.takeIf { it.isNotBlank() }?.let {
+                                        append(" • ")
+                                        append(it.replaceFirstChar(Char::uppercase))
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.success
+                            )
+                        }
+                    }
+                }
+            }
+
             item(key = "spotify_search") {
                 Row(
                     modifier = Modifier
@@ -174,8 +228,8 @@ fun SpotifyScreen(
                 }
             }
 
-            if (isSearching) {
-                item(key = "spotify_searching") {
+            if (isSearching || isLoadingLibrary) {
+                item(key = "spotify_loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -187,44 +241,101 @@ fun SpotifyScreen(
                 }
             }
 
-            items(searchResults, key = { it.id }) { item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenSpotifyUrl(item.externalUrl) }
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ArtworkThumbnail(
-                        model = item.artworkUrl,
-                        contentDescription = item.title,
-                        shape = RoundedCornerShape(12.dp),
-                        decodeSizePx = 128,
-                        modifier = Modifier.size(48.dp)
+            library.errorMessage?.let { apiError ->
+                item(key = "spotify_api_error") {
+                    Text(
+                        text = apiError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.warning,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.warning.copy(alpha = 0.12f))
+                            .padding(12.dp)
                     )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${item.artist} • Abre no Spotify",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                }
+            }
+
+            if (searchResults.isNotEmpty()) {
+                item(key = "spotify_search_heading") {
+                    Text(
+                        text = "Resultados da busca",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                    )
+                }
+                items(searchResults, key = { "search_${it.id}" }) { item ->
+                    SpotifyItemRow(item = item, onClick = { onOpenSpotifyUrl(item.externalUrl) })
+                }
+            }
+
+            if (library.playlists.isNotEmpty()) {
+                item(key = "spotify_playlists_heading") {
+                    Text(
+                        text = "Suas playlists no Spotify (${library.playlists.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                    )
+                }
+                item(key = "spotify_playlists_rail") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(library.playlists, key = { it.id }) { pl ->
+                            Column(
+                                modifier = Modifier
+                                    .width(136.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(colors.surface)
+                                    .border(1.dp, colors.divider, RoundedCornerShape(16.dp))
+                                    .clickable { onOpenSpotifyUrl(pl.externalUrl) }
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ArtworkThumbnail(
+                                    model = pl.artworkUrl,
+                                    contentDescription = pl.title,
+                                    shape = RoundedCornerShape(12.dp),
+                                    decodeSizePx = 220,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(116.dp)
+                                )
+                                Text(
+                                    text = pl.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = pl.artist,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "Abrir no Spotify",
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(18.dp)
+                }
+            }
+
+            if (library.savedTracks.isNotEmpty()) {
+                item(key = "spotify_saved_heading") {
+                    Text(
+                        text = "Músicas curtidas no Spotify",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)
                     )
+                }
+                items(library.savedTracks, key = { "saved_${it.id}" }) { item ->
+                    SpotifyItemRow(item = item, onClick = { onOpenSpotifyUrl(item.externalUrl) })
                 }
             }
         }
@@ -257,7 +368,8 @@ fun SpotifyScreen(
                     icon = Icons.Rounded.VpnKey,
                     title = "Client ID do Spotify Developer",
                     subtitle = if (status.isClientIdConfigured) {
-                        "Configurado (criptografado via Android Keystore)"
+                        val previewSuffix = status.clientIdPreview.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                        "Salvo$previewSuffix • Pronto para autenticar"
                     } else {
                         "Pendente — toque abaixo para configurar em Serviços"
                     },
@@ -270,7 +382,7 @@ fun SpotifyScreen(
                     subtitle = if (status.isOAuthAuthenticated) {
                         "Autenticado • Redirect: ${SpotifyOAuthPkce.REDIRECT_URI}"
                     } else {
-                        "Desconectado • Redirect URI: ${SpotifyOAuthPkce.REDIRECT_URI}"
+                        "Desconectado • Cadastre ${SpotifyOAuthPkce.REDIRECT_URI} no Dashboard e conecte"
                     },
                     isReady = status.isOAuthAuthenticated
                 )
@@ -335,6 +447,39 @@ fun SpotifyScreen(
                     )
                 }
 
+                if (status.isClientIdConfigured && !status.isOAuthAuthenticated) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(SpotifyOAuthPkce.REDIRECT_URI))
+                                onNotify("Redirect URI copiado: ${SpotifyOAuthPkce.REDIRECT_URI}")
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copiar URI", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenServicesSettings,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                        ) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Editar ID", maxLines = 1)
+                        }
+                    }
+                }
+
                 if (status.isOAuthAuthenticated) {
                     OutlinedButton(
                         onClick = onDisconnect,
@@ -369,9 +514,56 @@ fun SpotifyScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 RequirementLine("O áudio do Spotify sempre roda no aplicativo oficial — o Lume não baixa nem extrai streams protegidos por DRM.")
-                RequirementLine("Controle remoto em segundo plano (play/pause/seek) depende do AAR oficial do Spotify App Remote SDK + conta Spotify Premium.")
+                RequirementLine("Salvar o Client ID apenas identifica seu app; para carregar playlists e buscar na Web API, conclua o passo Conectar conta Spotify (OAuth PKCE).")
+                RequirementLine("No Spotify Developer Dashboard, adicione exatamente `${SpotifyOAuthPkce.REDIRECT_URI}` em Redirect URIs.")
             }
         }
+    }
+}
+
+@Composable
+private fun SpotifyItemRow(
+    item: ExternalMusicItem,
+    onClick: () -> Unit
+) {
+    val colors = LocalLumeColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ArtworkThumbnail(
+            model = item.artworkUrl,
+            contentDescription = item.title,
+            shape = RoundedCornerShape(12.dp),
+            decodeSizePx = 128,
+            modifier = Modifier.size(48.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${item.artist} • Abre no Spotify",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            contentDescription = "Abrir no Spotify",
+            tint = colors.textMuted,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -527,7 +528,8 @@ fun TrackRowSkeleton(modifier: Modifier = Modifier) {
 }
 
 /**
- * Floating confirmation toast rendered in liquid glass.
+ * Floating confirmation toast rendered in liquid glass over main tabs or high-contrast
+ * elevated pill over full-screen overlays (Settings, Editor, Now Playing).
  */
 @Composable
 fun LumeGlassToast(
@@ -537,6 +539,8 @@ fun LumeGlassToast(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = LocalReducedMotion.current
+    val colors = com.joao.lume.ui.theme.LocalLumeColors.current
+    val shape = RoundedCornerShape(999.dp)
     AnimatedVisibility(
         visible = message != null,
         enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(180)) + slideInVertically(
@@ -545,22 +549,28 @@ fun LumeGlassToast(
         exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 },
         modifier = modifier
     ) {
+        val pillModifier = if (hazeState != null) {
+            Modifier.liquidGlass(
+                hazeState = hazeState,
+                shape = shape,
+                cornerRadius = 999.dp,
+                accentTint = accentColor,
+                blurRadius = 22.dp,
+                scrimAlpha = 0.68f
+            )
+        } else {
+            Modifier
+                .clip(shape)
+                .background(colors.surfaceRaised.copy(alpha = 0.96f))
+                .border(1.dp, accentColor.copy(alpha = 0.45f), shape)
+        }
         Box(
-            modifier = Modifier
-                .liquidGlass(
-                    hazeState = hazeState,
-                    shape = RoundedCornerShape(999.dp),
-                    cornerRadius = 999.dp,
-                    accentTint = accentColor,
-                    blurRadius = 22.dp,
-                    scrimAlpha = 0.62f
-                )
-                .padding(horizontal = 18.dp, vertical = 11.dp)
+            modifier = pillModifier.padding(horizontal = 18.dp, vertical = 11.dp)
         ) {
             Text(
                 text = message.orEmpty(),
                 style = MaterialTheme.typography.labelLarge,
-                color = LumePalette.TextPrimary
+                color = colors.textPrimary
             )
         }
     }

@@ -1,5 +1,27 @@
 # Lume Player — Progresso do Projeto
 
+## Versão 3.1.1 (`feat/lume-v3.1`, `versionCode = 5`)
+
+### Concluído e verificado (compilação + lint + 17/17 testes JVM)
+- **Correção do fluxo de Spotify Client ID & Credenciais (`SecureTokenStore`, `LumeAppRoot`, `SettingsScreen`, `LumeViewModel`):**
+  - Movido `LumeGlassToast` para o topo da pilha de camadas em `LumeAppRoot` (antes ficava encoberto por `SettingsScreen` e outros overlays, ocultando tanto confirmações quanto erros do Keystore).
+  - Endurecido `SecureTokenStore` com recuperação automática de alias corrompido do Android Keystore, gravação síncrona (`commit()`) + verificação de releitura, sanitização de espaços/aspas, preview mascarado (`xxxx••••xxxx`) e exclusão de `lume_secure_tokens_v2.xml` no Android Auto Backup (`backup_rules.xml`, `data_extraction_rules.xml`).
+  - Adicionado fallback seguro em `MODE_PRIVATE` exclusivamente para identificadores públicos não-secretos (OAuth PKCE `client_id` e Google CSE `cx`) caso o Keystore OEM falhe, mantendo tokens OAuth e API Keys estritamente criptografados em AES-256-GCM.
+  - Em `SettingsScreen > Serviços e APIs`: exibição do Client ID salvo mascarado, botão de 1 toque para copiar `lume://spotify-callback`, opção **Salvar e conectar**, manutenção do campo preenchido em caso de erro e feedback diagnóstico imediato inline.
+- **Spotify OAuth 2.0 PKCE + Web API 2026 (`SpotifyOAuthPkce`, `OfficialSpotifyController`, `SpotifyScreen`):**
+  - Persistido o estado PKCE (`code_verifier` + `state` com TTL de 15 min) contra morte de processo em background durante o login no navegador.
+  - Corrigido o parâmetro `limit` de `GET /v1/search` de `12` para `10` (limite máximo vigente no Personal Tier da Spotify Web API desde fevereiro de 2026).
+  - Adicionado carregamento real de perfil (`GET /v1/me`), playlists (`GET /v1/me/playlists`) e músicas curtidas (`GET /v1/me/tracks`) na aba Spotify após concluir OAuth, além de mensagens de erro HTTP específicas (400/401/403/429).
+- **Preparação para Release Assinado & Play Protect (`app/build.gradle.kts`, `proguard-rules.pro`, `docs/RELEASE_SIGNING.md`):**
+  - Configurado `signingConfigs.release` opcional via `local.properties` ou variáveis de ambiente (`LUME_KEYSTORE_*`), bloqueado `*.jks`/`*.keystore`/`*.p12` no `.gitignore` e expandidas regras R8 para Kotlinx Serialization e Room.
+
+### Verificação executada
+- `testDebugUnitTest`: **17/17 testes JVM aprovados** (0 falhas, 0 erros).
+- `lintDebug`: **0 erros**.
+- `assembleDebug`: **BUILD SUCCESSFUL** (`LumePlayer-v3.1.1-debug.apk`).
+
+---
+
 ## Versão 3.1.0 (`feat/lume-v3.1`)
 
 ### Concluído e verificado (compilação + testes JVM)
@@ -24,4 +46,5 @@
 ### Pendente de verificação em aparelho físico / emulador Android
 - Execução visual em aparelho físico (Dark AMOLED, Light Warm-Paper, telas estreitas, fontes ampliadas 1.3×, TalkBack).
 - Teste ponta a ponta de áudio Media3 em background, Bluetooth, fones e `Visualizer` em hardware real.
-- Teste ponta a ponta de OAuth Spotify (`lume://spotify-callback`) e escrita de tags com `MediaStore.createWriteRequest` no Android 11+.
+- Teste ponta a ponta de OAuth Spotify (`lume://spotify-callback`) com credenciais do usuário, carregamento de `/v1/me`, `/v1/me/playlists`, `/v1/me/tracks` e escrita de tags com `MediaStore.createWriteRequest` no Android 11+.
+- Geração de keystore permanente do proprietário e teste de `assembleRelease` assinado (ver `docs/RELEASE_SIGNING.md`).

@@ -18,6 +18,8 @@ import com.joao.lume.data.repository.DeleteFileResult
 import com.joao.lume.data.repository.LibraryLoadState
 import com.joao.lume.data.repository.MusicRepository
 import com.joao.lume.data.settings.LumeSettings
+import com.joao.lume.data.settings.SecretStorageMode
+import com.joao.lume.data.settings.SecureTokenStore
 import com.joao.lume.data.settings.StorageUsageSnapshot
 import com.joao.lume.data.youtube.YouTubeMusicEnvironmentStatus
 import com.joao.lume.di.AppContainer
@@ -29,6 +31,8 @@ import com.joao.lume.domain.model.PlaybackState
 import com.joao.lume.domain.model.SortOption
 import com.joao.lume.domain.model.Track
 import com.joao.lume.spotify.SpotifyConnectionStatus
+import com.joao.lume.spotify.SpotifyLibrarySnapshot
+import com.joao.lume.spotify.SpotifyOAuthPkce
 import com.joao.lume.ui.screens.MetadataEditSubmission
 import com.joao.lume.ui.theme.DynamicArtworkPalette
 import kotlinx.coroutines.Dispatchers
@@ -82,9 +86,13 @@ data class ArtworkSearchSession(
 
 data class ServiceCredentialStatus(
     val hasSpotifyClientId: Boolean = false,
+    val spotifyClientIdPreview: String = "",
     val hasYouTubeApiKey: Boolean = false,
+    val youtubeApiKeyPreview: String = "",
     val hasGoogleCseApiKey: Boolean = false,
-    val hasGoogleCseCx: Boolean = false
+    val googleCseApiKeyPreview: String = "",
+    val hasGoogleCseCx: Boolean = false,
+    val googleCseCxPreview: String = ""
 )
 
 sealed interface SystemActionEvent {
@@ -148,6 +156,12 @@ class LumeViewModel(
 
     private val _isSpotifySearching = MutableStateFlow(false)
     val isSpotifySearching: StateFlow<Boolean> = _isSpotifySearching.asStateFlow()
+
+    private val _spotifyLibrary = MutableStateFlow(SpotifyLibrarySnapshot())
+    val spotifyLibrary: StateFlow<SpotifyLibrarySnapshot> = _spotifyLibrary.asStateFlow()
+
+    private val _isLoadingSpotifyLibrary = MutableStateFlow(false)
+    val isLoadingSpotifyLibrary: StateFlow<Boolean> = _isLoadingSpotifyLibrary.asStateFlow()
 
     private val _storageUsage = MutableStateFlow(StorageUsageSnapshot())
     val storageUsage: StateFlow<StorageUsageSnapshot> = _storageUsage.asStateFlow()
@@ -336,6 +350,10 @@ class LumeViewModel(
                     }
                 }
         }
+
+        if (spotifyController.status.value.isOAuthAuthenticated) {
+            loadSpotifyLibrary(silent = true)
+        }
     }
 
     fun requiredAudioPermission(): String = repository.requiredAudioPermission()
@@ -444,30 +462,100 @@ class LumeViewModel(
     private fun readCredentialStatus(): ServiceCredentialStatus {
         return ServiceCredentialStatus(
             hasSpotifyClientId = tokenStore.getSpotifyClientId().isNotBlank(),
+            spotifyClientIdPreview = tokenStore.getSpotifyClientIdPreview(),
             hasYouTubeApiKey = tokenStore.getYouTubeApiKey().isNotBlank(),
+            youtubeApiKeyPreview = tokenStore.getYouTubeApiKeyPreview(),
             hasGoogleCseApiKey = tokenStore.getGoogleCseApiKey().isNotBlank(),
-            hasGoogleCseCx = tokenStore.getGoogleCseCx().isNotBlank()
+            googleCseApiKeyPreview = tokenStore.getGoogleCseApiKeyPreview(),
+            hasGoogleCseCx = tokenStore.getGoogleCseCx().isNotBlank(),
+            googleCseCxPreview = tokenStore.getGoogleCseCxPreview()
         )
     }
 
-    fun saveEncryptedSecret(key: String, value: String) {
-        val ok = tokenStore.putSecret(key, value)
-        spotifyController.refreshEnvironmentStatus()
+    private fun diagnosticBucketForSecretKey(key: String): String? = when (key) {
+        SecureTokenStore.KEY_SPOTIFY_CLIENT_ID -> "spotify"
+        SecureTokenStore.KEY_YOUTUBE_API_KEY -> "youtube"
+        SecureTokenStore.KEY_GOOGLE_CSE_API_KEY, SecureTokenStore.KEY_GOOGLE_CSE_CX -> "google_cse"
+        else -> null
+    }
+
+    fun saveEncryptedSecret(key: String, value: String): Boolean {
+        val cleaned = SecureTokenStore.sanitizeCredentialInput(value)
+        val previousSpotifyId = if (key == SecureTokenStore.KEY_SPOTIFY_CLIENT_ID) {
+            tokenStore.getSpotifyClientId()
+        } else {
+            ""
+        }
+
+        val result = tokenStore.putSecretDetailed(key, cleaned)
+
+        if (result.success &&
+            key == SecureTokenStore.KEY_SPOTIFY_CLIENT_ID &&
+            previousSpotifyId.isNotBlank() &&
+            previousSpotifyId != cleaned
+        ) {
+            // Client ID changed — clear any old OAuth token bound to the previous Client ID.
+            spotifyController.disconnect()
+            _spotifyLibrary.value = SpotifyLibrarySnapshot()
+            _spotifySearchResults.value = emptyList()
+        } else {
+            spotifyController.refreshEnvironmentStatus()
+        }
         _youtubeStatus.value = youtubeMusicProvider.currentStatus()
         _credentialStatus.value = readCredentialStatus()
-        if (ok) {
-            showToast("Credencial salva criptografada (Android Keystore)")
+
+        val bucket = diagnosticBucketForSecretKey(key)
+        if (result.success) {
+            val preview = SecureTokenStore.maskCredentialPreview(cleaned)
+            val storageTag = when (result.storageMode) {
+                SecretStorageMode.KEYSTORE_AES256_GCM -> "Android Keystore"
+                SecretStorageMode.APP_PRIVATE_PUBLIC_ID -> "armazenamento privado do app (ID público)"
+                null -> "atualizado"
+            }
+            if (bucket == "spotify") {
+                val formatWarning = if (cleaned.isNotEmpty() && !SecureTokenStore.isLikelySpotifyClientId(cleaned)) {
+                    " Atenção: um Client ID oficial do Spotify costuma ter exatamente 32 caracteres hexadecimais (0-9, a-f)."
+                } else {
+                    ""
+                }
+                val diag = "OK: Spotify Client ID salvo ($preview) em $storageTag.$formatWarning " +
+                    "Passo seguinte: cadastre o Redirect URI ${SpotifyOAuthPkce.REDIRECT_URI} no Spotify Developer Dashboard e toque em Conectar OAuth."
+                _apiTestResults.update { it + ("spotify" to diag) }
+                showToast("Spotify Client ID salvo ($preview) — agora toque em Conectar OAuth")
+            } else if (bucket != null) {
+                _apiTestResults.update {
+                    it + (bucket to "OK: Credencial salva ($preview) via $storageTag. Use o botão de teste para verificar resposta HTTP.")
+                }
+                showToast("Credencial salva ($preview)")
+            } else {
+                showToast("Credencial salva com segurança")
+            }
         } else {
-            showToast("Erro ao criptografar no Android Keystore. Verifique o bloqueio de tela do aparelho.")
+            val errDetail = result.errorReason ?: "erro desconhecido"
+            if (bucket != null) {
+                _apiTestResults.update {
+                    it + (bucket to "Erro ao salvar no Android Keystore ($errDetail). Verifique se o aparelho possui bloqueio de tela ativo ou tente novamente.")
+                }
+            }
+            showToast("Erro ao salvar no Android Keystore ($errDetail)")
         }
+        return result.success
     }
 
     fun removeEncryptedSecret(key: String, label: String) {
         tokenStore.removeSecret(key)
-        spotifyController.refreshEnvironmentStatus()
+        if (key == SecureTokenStore.KEY_SPOTIFY_CLIENT_ID) {
+            spotifyController.disconnect()
+            _spotifyLibrary.value = SpotifyLibrarySnapshot()
+            _spotifySearchResults.value = emptyList()
+        } else {
+            spotifyController.refreshEnvironmentStatus()
+        }
         _youtubeStatus.value = youtubeMusicProvider.currentStatus()
         _credentialStatus.value = readCredentialStatus()
-        _apiTestResults.update { it - key }
+        diagnosticBucketForSecretKey(key)?.let { bucket ->
+            _apiTestResults.update { it - bucket }
+        }
         showToast("$label removida")
     }
 
@@ -533,14 +621,39 @@ class LumeViewModel(
     }
 
     fun testSpotifyConfiguration() {
-        spotifyController.refreshEnvironmentStatus()
-        val st = spotifyController.status.value
-        val msg = when {
-            !st.isClientIdConfigured -> "Client ID pendente: crie um app em developer.spotify.com/dashboard com Redirect URI lume://spotify-callback."
-            st.isOAuthAuthenticated -> "OK: OAuth 2.0 PKCE autenticado. Busca na Web API ativa."
-            else -> "Client ID salvo! Toque em Conectar para autorizar via OAuth 2.0 PKCE (Redirect URI: lume://spotify-callback)."
+        viewModelScope.launch {
+            spotifyController.refreshEnvironmentStatus()
+            val st = spotifyController.status.value
+            if (!st.isClientIdConfigured) {
+                _apiTestResults.update {
+                    it + ("spotify" to "Client ID pendente: crie um app em developer.spotify.com/dashboard com Redirect URI ${SpotifyOAuthPkce.REDIRECT_URI} e salve o Client ID acima.")
+                }
+                return@launch
+            }
+            if (!st.isOAuthAuthenticated) {
+                val rawId = tokenStore.getSpotifyClientId()
+                val fmtNote = if (!SecureTokenStore.isLikelySpotifyClientId(rawId)) {
+                    " Aviso: formato incomum para Client ID (esperado 32 caracteres hex)."
+                } else {
+                    ""
+                }
+                _apiTestResults.update {
+                    it + ("spotify" to "Client ID salvo (${st.clientIdPreview}).$fmtNote Falta autorizar sua conta: cadastre ${SpotifyOAuthPkce.REDIRECT_URI} no Spotify Developer Dashboard e toque em Conectar OAuth.")
+                }
+                return@launch
+            }
+            _isTestingApi.value = true
+            val snapshot = spotifyController.fetchUserLibrary()
+            _spotifyLibrary.value = snapshot
+            val msg = when {
+                snapshot.profile != null ->
+                    "OK (HTTP 200): Conectado como ${snapshot.profile.displayName} • ${snapshot.playlists.size} playlist(s) e ${snapshot.savedTracks.size} curtida(s) carregadas."
+                snapshot.errorMessage != null -> snapshot.errorMessage
+                else -> "OAuth ativo, mas a Spotify Web API não retornou dados do perfil."
+            }
+            _apiTestResults.update { it + ("spotify" to msg) }
+            _isTestingApi.value = false
         }
-        _apiTestResults.update { it + ("spotify" to msg) }
     }
 
     // Metadata Editor & Artwork Search
@@ -1113,12 +1226,38 @@ class LumeViewModel(
     fun refreshSpotifyStatus(silent: Boolean = false) {
         spotifyController.refreshEnvironmentStatus()
         _youtubeStatus.value = youtubeMusicProvider.currentStatus()
-        if (!silent) showToast("Status dos serviços atualizado")
+        _credentialStatus.value = readCredentialStatus()
+        if (spotifyController.status.value.isOAuthAuthenticated) {
+            loadSpotifyLibrary(silent = silent)
+        } else if (!silent) {
+            showToast("Status dos serviços atualizado")
+        }
+    }
+
+    fun loadSpotifyLibrary(silent: Boolean = false) {
+        if (!spotifyController.status.value.isOAuthAuthenticated) return
+        viewModelScope.launch {
+            _isLoadingSpotifyLibrary.value = true
+            val snapshot = spotifyController.fetchUserLibrary()
+            _spotifyLibrary.value = snapshot
+            _isLoadingSpotifyLibrary.value = false
+            if (!silent) {
+                val msg = when {
+                    snapshot.errorMessage != null -> snapshot.errorMessage
+                    snapshot.profile != null -> "Spotify atualizado (${snapshot.playlists.size} playlists, ${snapshot.savedTracks.size} curtidas)"
+                    else -> "Status do Spotify atualizado"
+                }
+                showToast(msg)
+            }
+        }
     }
 
     fun requestSpotifyConnect() {
         if (tokenStore.getSpotifyClientId().isBlank()) {
-            showToast("Configure seu Spotify Client ID em Configurações > Serviços antes de conectar.")
+            _apiTestResults.update {
+                it + ("spotify" to "Pendente: cole e salve seu Spotify Client ID antes de conectar via OAuth.")
+            }
+            showToast("Salve seu Spotify Client ID antes de conectar.")
             return
         }
         spotifyController.requestConnect()
@@ -1144,15 +1283,32 @@ class LumeViewModel(
     fun handleSpotifyOAuthCallback(callbackUri: String) {
         viewModelScope.launch {
             val ok = spotifyController.handleOAuthCallback(callbackUri)
-            showToast(if (ok) "Spotify conectado via OAuth PKCE" else "Não foi possível concluir o login do Spotify")
+            _credentialStatus.value = readCredentialStatus()
+            if (ok) {
+                _apiTestResults.update {
+                    it + ("spotify" to "OK: Conta Spotify conectada via OAuth 2.0 PKCE! Carregando playlists e músicas salvas...")
+                }
+                showToast("Spotify conectado via OAuth PKCE")
+                loadSpotifyLibrary(silent = true)
+            } else {
+                val err = spotifyController.status.value.lastError
+                    ?: "Não foi possível concluir o login do Spotify"
+                _apiTestResults.update { it + ("spotify" to err) }
+                showToast(err)
+            }
         }
     }
 
     fun reconnectSpotify() {
         viewModelScope.launch {
+            if (tokenStore.getSpotifyClientId().isBlank()) {
+                showToast("Salve seu Spotify Client ID antes de renovar.")
+                return@launch
+            }
             val refreshed = spotifyController.refreshAccessTokenIfNeeded()
             if (refreshed) {
                 showToast("Sessão Spotify renovada")
+                loadSpotifyLibrary(silent = true)
             } else {
                 spotifyController.requestConnect()
             }
@@ -1161,6 +1317,9 @@ class LumeViewModel(
 
     fun disconnectSpotify() {
         spotifyController.disconnect()
+        _spotifyLibrary.value = SpotifyLibrarySnapshot()
+        _spotifySearchResults.value = emptyList()
+        _apiTestResults.update { it - "spotify" }
         showToast("Spotify desconectado")
     }
 

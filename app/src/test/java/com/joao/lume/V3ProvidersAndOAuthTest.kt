@@ -175,5 +175,95 @@ class V3ProvidersAndOAuthTest {
         assertEquals("M83", tracks[0].artist)
         assertEquals(243000L, tracks[0].durationMs)
         assertFalse(tracks[0].isPlaylist)
+        assertEquals(10, SpotifyOAuthPkce.MAX_SEARCH_LIMIT)
+    }
+
+    @Test
+    fun spotifyWebApi2026Parsers_parseProfilePlaylistsSavedTracksAndErrors() {
+        val profileJson = """
+            {
+              "id": "user_001",
+              "display_name": "Lume Listener",
+              "product": "premium",
+              "images": [{"url": "https://i.scdn.co/image/avatar.jpg"}]
+            }
+        """.trimIndent()
+        val profile = SpotifyOAuthPkce.parseUserProfileResponse(profileJson)
+        assertNotNull(profile)
+        assertEquals("user_001", profile!!.id)
+        assertEquals("Lume Listener", profile.displayName)
+        assertEquals("premium", profile.product)
+        assertEquals("https://i.scdn.co/image/avatar.jpg", profile.avatarUrl)
+
+        val playlistsJson = """
+            {
+              "items": [
+                null,
+                {
+                  "id": "pl_a",
+                  "name": "Night Drive",
+                  "owner": {"display_name": "Lume"},
+                  "items": {"total": 24},
+                  "images": [{"url": "https://i.scdn.co/image/pl_a.jpg"}],
+                  "external_urls": {"spotify": "https://open.spotify.com/playlist/pl_a"}
+                },
+                {
+                  "id": "pl_b",
+                  "name": "Focus Mix",
+                  "tracks": {"total": 12}
+                }
+              ]
+            }
+        """.trimIndent()
+        val playlists = SpotifyOAuthPkce.parseUserPlaylistsResponse(playlistsJson)
+        assertEquals(2, playlists.size)
+        assertEquals("spotify:playlist:pl_a", playlists[0].id)
+        assertEquals("Night Drive", playlists[0].title)
+        assertEquals("Lume • 24 faixas", playlists[0].artist)
+        assertTrue(playlists[0].isPlaylist)
+        assertEquals("https://open.spotify.com/playlist/pl_b", playlists[1].externalUrl)
+        assertEquals("12 faixas", playlists[1].artist)
+
+        val savedTracksJson = """
+            {
+              "items": [
+                {
+                  "added_at": "2026-12-01T10:00:00Z",
+                  "track": {
+                    "id": "trk_9",
+                    "name": "Solaris",
+                    "duration_ms": 198000,
+                    "artists": [{"name": "Artist One"}, {"name": "Artist Two"}],
+                    "album": {"name": "Orbit", "images": [{"url": "https://i.scdn.co/image/trk9.jpg"}]},
+                    "external_urls": {"spotify": "https://open.spotify.com/track/trk_9"}
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val saved = SpotifyOAuthPkce.parseSavedTracksResponse(savedTracksJson)
+        assertEquals(1, saved.size)
+        assertEquals("spotify:track:trk_9", saved[0].id)
+        assertEquals("Artist One, Artist Two", saved[0].artist)
+
+        assertEquals(
+            "Invalid redirect URI",
+            SpotifyOAuthPkce.parseApiErrorMessage("""{"error":"invalid_grant","error_description":"Invalid redirect URI"}""")
+        )
+        assertEquals(
+            "User not registered in the Developer Dashboard",
+            SpotifyOAuthPkce.parseApiErrorMessage("""{"error":{"status":403,"message":"User not registered in the Developer Dashboard"}}""")
+        )
+    }
+
+    @Test
+    fun secureTokenStoreHelpers_sanitizeMaskAndValidateSpotifyClientId() {
+        val sampleId = "0123456789abcdef0123456789abcdef"
+        assertEquals(sampleId, com.joao.lume.data.settings.SecureTokenStore.sanitizeCredentialInput("  \"$sampleId\"\n "))
+        assertEquals("0123••••cdef", com.joao.lume.data.settings.SecureTokenStore.maskCredentialPreview(sampleId))
+        assertEquals("••••", com.joao.lume.data.settings.SecureTokenStore.maskCredentialPreview("short"))
+        assertEquals("", com.joao.lume.data.settings.SecureTokenStore.maskCredentialPreview("   "))
+        assertTrue(com.joao.lume.data.settings.SecureTokenStore.isLikelySpotifyClientId(sampleId))
+        assertFalse(com.joao.lume.data.settings.SecureTokenStore.isLikelySpotifyClientId("not-a-valid-spotify-id"))
     }
 }

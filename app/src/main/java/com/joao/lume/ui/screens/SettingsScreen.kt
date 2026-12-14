@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -69,7 +70,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -149,7 +152,7 @@ fun SettingsScreen(
     onReconnectSpotify: () -> Unit,
     onDisconnectSpotify: () -> Unit,
     onOpenYouTubeMusicApp: () -> Unit,
-    onSaveEncryptedSecret: (key: String, value: String) -> Unit,
+    onSaveEncryptedSecret: (key: String, value: String) -> Boolean,
     onRemoveEncryptedSecret: (key: String, label: String) -> Unit,
     onTestSpotifyConfig: () -> Unit,
     onTestYouTubeApiKey: () -> Unit,
@@ -159,7 +162,8 @@ fun SettingsScreen(
     onResetPrivacy: () -> Unit,
     onOpenAppSystemSettings: () -> Unit,
     onExportBackup: (BackupOptions) -> Unit,
-    onImportBackup: () -> Unit
+    onImportBackup: () -> Unit,
+    onNotify: (String) -> Unit = {}
 ) {
     LaunchedEffect(activeCategory) {
         if (activeCategory == SettingsCategory.STORAGE) {
@@ -330,7 +334,8 @@ fun SettingsScreen(
                             onTestSpotify = onTestSpotifyConfig,
                             onTestYouTube = onTestYouTubeApiKey,
                             onTestGoogleCse = onTestGoogleCse,
-                            onOpenSystemSettings = onOpenAppSystemSettings
+                            onOpenSystemSettings = onOpenAppSystemSettings,
+                            onNotify = onNotify
                         )
                     }
                     SettingsCategory.STORAGE -> item {
@@ -985,16 +990,21 @@ private fun ServicesSettingsSection(
     onReconnectSpotify: () -> Unit,
     onDisconnectSpotify: () -> Unit,
     onOpenYouTubeMusicApp: () -> Unit,
-    onSaveSecret: (String, String) -> Unit,
+    onSaveSecret: (String, String) -> Boolean,
     onRemoveSecret: (String, String) -> Unit,
     onTestSpotify: () -> Unit,
     onTestYouTube: () -> Unit,
     onTestGoogleCse: () -> Unit,
-    onOpenSystemSettings: () -> Unit
+    onOpenSystemSettings: () -> Unit,
+    onNotify: (String) -> Unit
 ) {
     val colors = LocalLumeColors.current
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+
     var spotifyClientId by remember { mutableStateOf("") }
-    var showSpotifyKey by remember { mutableStateOf(false) }
+    // Client ID is a public OAuth 2.0 PKCE identifier (RFC 7636); default visible so paste errors are caught immediately.
+    var showSpotifyKey by remember { mutableStateOf(true) }
 
     var youtubeApiKey by remember { mutableStateOf("") }
     var showYoutubeKey by remember { mutableStateOf(false) }
@@ -1006,21 +1016,69 @@ private fun ServicesSettingsSection(
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // 1. SPOTIFY
         SettingsCard("Spotify (OAuth 2.0 PKCE + Web API)") {
+            val spPreview = credentialStatus.spotifyClientIdPreview.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
             CredentialStatusBadge(
                 configured = credentialStatus.hasSpotifyClientId,
-                detail = if (spotifyStatus.isOAuthAuthenticated) "Client ID salvo • OAuth conectado"
-                else if (credentialStatus.hasSpotifyClientId) "Client ID salvo • Pronto para conectar"
-                else "Client ID pendente"
+                detail = when {
+                    spotifyStatus.isOAuthAuthenticated -> "Client ID salvo$spPreview • Conta OAuth conectada"
+                    credentialStatus.hasSpotifyClientId -> "Client ID salvo$spPreview • Falta conectar conta OAuth"
+                    else -> "Client ID pendente"
+                }
             )
             Text(
-                text = "Como obter: crie um app em developer.spotify.com/dashboard, adicione o Redirect URI exato `${SpotifyOAuthPkce.REDIRECT_URI}` e cole o Client ID abaixo.",
+                text = "1. Em developer.spotify.com/dashboard, abra seu app e cadastre o Redirect URI exato abaixo.\n" +
+                    "2. Cole o Client ID (32 caracteres) e toque em Salvar.\n" +
+                    "3. Toque em Conectar OAuth para autorizar sua conta e carregar playlists.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surfaceRaised)
+                    .border(1.dp, colors.divider, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Redirect URI (obrigatório no Dashboard)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textMuted
+                    )
+                    Text(
+                        text = SpotifyOAuthPkce.REDIRECT_URI,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(SpotifyOAuthPkce.REDIRECT_URI))
+                        onNotify("Redirect URI copiado: ${SpotifyOAuthPkce.REDIRECT_URI}")
+                    }
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Copiar")
+                }
+            }
+
             OutlinedTextField(
                 value = spotifyClientId,
                 onValueChange = { spotifyClientId = it },
-                label = { Text(if (credentialStatus.hasSpotifyClientId) "Substituir Spotify Client ID" else "Spotify Client ID") },
+                label = {
+                    Text(
+                        if (credentialStatus.hasSpotifyClientId) {
+                            "Substituir Spotify Client ID$spPreview"
+                        } else {
+                            "Cole seu Spotify Client ID (32 caracteres)"
+                        }
+                    )
+                },
                 visualTransformation = if (showSpotifyKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     IconButton(onClick = { showSpotifyKey = !showSpotifyKey }) {
@@ -1035,22 +1093,49 @@ private fun ServicesSettingsSection(
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        if (spotifyClientId.isNotBlank()) {
-                            onSaveSecret(SecureTokenStore.KEY_SPOTIFY_CLIENT_ID, spotifyClientId)
-                            spotifyClientId = ""
+                if (spotifyClientId.isNotBlank()) {
+                    Button(
+                        onClick = {
+                            if (onSaveSecret(SecureTokenStore.KEY_SPOTIFY_CLIENT_ID, spotifyClientId)) {
+                                spotifyClientId = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Salvar Client ID")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (onSaveSecret(SecureTokenStore.KEY_SPOTIFY_CLIENT_ID, spotifyClientId)) {
+                                spotifyClientId = ""
+                                onConnectSpotify()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Salvar e conectar")
+                    }
+                } else {
+                    Button(
+                        onClick = onConnectSpotify,
+                        enabled = credentialStatus.hasSpotifyClientId,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (spotifyStatus.isOAuthAuthenticated) "Reconectar OAuth" else "Conectar OAuth")
+                    }
+                    OutlinedButton(
+                        onClick = onTestSpotify,
+                        enabled = !isTestingApi,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (isTestingApi) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = colors.accent)
                         } else {
-                            onConnectSpotify()
+                            Text("Validar")
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (spotifyClientId.isNotBlank()) "Salvar Client ID" else "Conectar OAuth")
-                }
-                OutlinedButton(onClick = onTestSpotify, modifier = Modifier.weight(1f)) {
-                    Text("Validar")
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1081,9 +1166,10 @@ private fun ServicesSettingsSection(
 
         // 2. YOUTUBE DATA API V3
         SettingsCard("YouTube Music (Data API v3 + App Links)") {
+            val ytPreview = credentialStatus.youtubeApiKeyPreview.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
             CredentialStatusBadge(
                 configured = credentialStatus.hasYouTubeApiKey,
-                detail = if (credentialStatus.hasYouTubeApiKey) "API Key salva • Listagem de playlists ativa"
+                detail = if (credentialStatus.hasYouTubeApiKey) "API Key salva$ytPreview • Listagem de playlists ativa"
                 else "Opcional • Necessária para listar faixas de playlists"
             )
             Text(
@@ -1102,7 +1188,7 @@ private fun ServicesSettingsSection(
             OutlinedTextField(
                 value = youtubeApiKey,
                 onValueChange = { youtubeApiKey = it },
-                label = { Text(if (credentialStatus.hasYouTubeApiKey) "Substituir YouTube Data API v3 Key" else "YouTube Data API v3 Key") },
+                label = { Text(if (credentialStatus.hasYouTubeApiKey) "Substituir YouTube Data API v3 Key$ytPreview" else "YouTube Data API v3 Key") },
                 visualTransformation = if (showYoutubeKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     IconButton(onClick = { showYoutubeKey = !showYoutubeKey }) {
@@ -1120,8 +1206,9 @@ private fun ServicesSettingsSection(
                 Button(
                     onClick = {
                         if (youtubeApiKey.isNotBlank()) {
-                            onSaveSecret(SecureTokenStore.KEY_YOUTUBE_API_KEY, youtubeApiKey)
-                            youtubeApiKey = ""
+                            if (onSaveSecret(SecureTokenStore.KEY_YOUTUBE_API_KEY, youtubeApiKey)) {
+                                youtubeApiKey = ""
+                            }
                         }
                     },
                     enabled = youtubeApiKey.isNotBlank(),
@@ -1154,9 +1241,16 @@ private fun ServicesSettingsSection(
 
         // 3. GOOGLE PROGRAMMABLE SEARCH (CSE)
         SettingsCard("Google Imagens (Programmable Search / CSE)") {
+            val cseSummary = buildString {
+                if (credentialStatus.hasGoogleCseApiKey) append("Key ${credentialStatus.googleCseApiKeyPreview}")
+                if (credentialStatus.hasGoogleCseCx) {
+                    if (isNotEmpty()) append(" • ")
+                    append("CX ${credentialStatus.googleCseCxPreview}")
+                }
+            }
             CredentialStatusBadge(
                 configured = hasGoogleCseConfigured,
-                detail = if (hasGoogleCseConfigured) "API Key + CX configurados"
+                detail = if (hasGoogleCseConfigured) "Configurado ($cseSummary)"
                 else "Opcional • iTunes e Cover Art Archive já funcionam sem chave"
             )
             Text(
@@ -1192,12 +1286,10 @@ private fun ServicesSettingsSection(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        if (googleApiKey.isNotBlank()) {
-                            onSaveSecret(SecureTokenStore.KEY_GOOGLE_CSE_API_KEY, googleApiKey)
+                        if (googleApiKey.isNotBlank() && onSaveSecret(SecureTokenStore.KEY_GOOGLE_CSE_API_KEY, googleApiKey)) {
                             googleApiKey = ""
                         }
-                        if (googleCx.isNotBlank()) {
-                            onSaveSecret(SecureTokenStore.KEY_GOOGLE_CSE_CX, googleCx)
+                        if (googleCx.isNotBlank() && onSaveSecret(SecureTokenStore.KEY_GOOGLE_CSE_CX, googleCx)) {
                             googleCx = ""
                         }
                     },
@@ -1262,8 +1354,14 @@ private fun CredentialStatusBadge(configured: Boolean, detail: String) {
 @Composable
 private fun DiagnosticFeedbackBox(message: String) {
     val colors = LocalLumeColors.current
-    val isOk = message.startsWith("OK")
-    val tint = if (isOk) colors.success else colors.warning
+    val tint = when {
+        message.startsWith("OK") -> colors.success
+        message.startsWith("Erro") ||
+            message.startsWith("Falha") ||
+            message.startsWith("Acesso negado") ||
+            message.startsWith("Spotify recusou") -> colors.error
+        else -> colors.warning
+    }
     Text(
         text = message,
         style = MaterialTheme.typography.bodySmall,
@@ -1337,12 +1435,12 @@ private fun PrivacySettingsSection(
         SettingsCard("Segurança de credenciais") {
             Text(
                 text = if (isKeystoreBacked) {
-                    "Android Keystore (AES-256-GCM) ativo: tokens e chaves nunca são gravados em texto puro."
+                    "Android Keystore (AES-256-GCM) ativo: tokens OAuth e API Keys nunca são gravados em texto puro."
                 } else {
-                    "Armazenamento criptografado inicializado."
+                    "Android Keystore indisponível neste momento. Tokens e API Keys exigem Keystore ativo; apenas IDs públicos (como Client ID) usam armazenamento privado do app."
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.success
+                color = if (isKeystoreBacked) colors.success else colors.warning
             )
         }
 

@@ -2,8 +2,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="enriched_covers/" />
+        <exclude domain="sharedpref" path="lume_secure_tokens_v2.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="enriched_covers/" />
+        <exclude domain="sharedpref" path="lume_secure_tokens_v2.xml" />
     </device-transfer>
 </data-extraction-rules>

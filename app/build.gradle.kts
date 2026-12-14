@@ -39,6 +39,24 @@ val youtubeApiKey: String = localProps
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 
+val releaseStoreFile: String = localProps
+    .getProperty("lume.release.storeFile", System.getenv("LUME_KEYSTORE_PATH") ?: "")
+    .trim()
+val releaseStorePassword: String = localProps
+    .getProperty("lume.release.storePassword", System.getenv("LUME_KEYSTORE_PASSWORD") ?: "")
+    .trim()
+val releaseKeyAlias: String = localProps
+    .getProperty("lume.release.keyAlias", System.getenv("LUME_KEY_ALIAS") ?: "")
+    .trim()
+val releaseKeyPassword: String = localProps
+    .getProperty("lume.release.keyPassword", System.getenv("LUME_KEY_PASSWORD") ?: "")
+    .trim()
+val hasReleaseSigning: Boolean = releaseStoreFile.isNotEmpty() &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty() &&
+    rootProject.file(releaseStoreFile).exists()
+
 android {
     namespace = "com.joao.lume"
     compileSdk = 36
@@ -47,8 +65,8 @@ android {
         applicationId = "com.joao.lume"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "3.1.0"
+        versionCode = 5
+        versionName = "3.1.1"
 
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyClientId\"")
         buildConfigField("String", "GOOGLE_CSE_API_KEY", "\"$googleCseApiKey\"")
@@ -56,10 +74,27 @@ android {
         buildConfigField("String", "YOUTUBE_API_KEY", "\"$youtubeApiKey\"")
     }
 
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

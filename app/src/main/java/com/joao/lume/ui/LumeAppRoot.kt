@@ -106,6 +106,8 @@ fun LumeAppRoot(
         val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
         val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
         val spotifyStatus by viewModel.spotifyStatus.collectAsStateWithLifecycle()
+        val spotifyLibrary by viewModel.spotifyLibrary.collectAsStateWithLifecycle()
+        val isLoadingSpotifyLibrary by viewModel.isLoadingSpotifyLibrary.collectAsStateWithLifecycle()
         val spotifySearchResults by viewModel.spotifySearchResults.collectAsStateWithLifecycle()
         val isSpotifySearching by viewModel.isSpotifySearching.collectAsStateWithLifecycle()
         val youtubeStatus by viewModel.youtubeStatus.collectAsStateWithLifecycle()
@@ -323,6 +325,8 @@ fun LumeAppRoot(
 
                                     LumeTab.SPOTIFY -> SpotifyScreen(
                                         status = spotifyStatus,
+                                        library = spotifyLibrary,
+                                        isLoadingLibrary = isLoadingSpotifyLibrary,
                                         playbackState = playbackState,
                                         searchResults = spotifySearchResults,
                                         isSearching = isSpotifySearching,
@@ -334,7 +338,8 @@ fun LumeAppRoot(
                                         onOpenSpotifyApp = viewModel::openSpotifyApp,
                                         onOpenServicesSettings = { viewModel.openSettings(SettingsCategory.SERVICES.name) },
                                         onSearchSpotify = viewModel::searchSpotify,
-                                        onOpenSpotifyUrl = viewModel::openSpotifyUrl
+                                        onOpenSpotifyUrl = viewModel::openSpotifyUrl,
+                                        onNotify = viewModel::showToast
                                     )
 
                                     LumeTab.YOUTUBE_MUSIC -> YouTubeMusicScreen(
@@ -415,13 +420,6 @@ fun LumeAppRoot(
                                     ),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                LumeGlassToast(
-                                    message = toastMessage,
-                                    hazeState = hazeState,
-                                    accentColor = colors.accent,
-                                    modifier = Modifier.padding(bottom = 10.dp)
-                                )
-
                                 if (hasMiniPlayer) {
                                     LumeMiniPlayer(
                                         playbackState = playbackState,
@@ -519,7 +517,8 @@ fun LumeAppRoot(
                         onResetPrivacy = viewModel::resetPrivacySettings,
                         onOpenAppSystemSettings = onOpenAppSettings,
                         onExportBackup = viewModel::requestBackupExport,
-                        onImportBackup = viewModel::requestBackupImport
+                        onImportBackup = viewModel::requestBackupImport,
+                        onNotify = viewModel::showToast
                     )
                 }
             }
@@ -565,6 +564,23 @@ fun LumeAppRoot(
                     )
                 }
             }
+
+            // Global toast rendered ABOVE all full-screen overlays (Settings, Editor, Now Playing, Tabs)
+            val isOverlayVisible = navState.hasActiveOverlay || (navState.isNowPlayingOpen && hasMiniPlayer)
+            val toastBottomPadding = if (isOverlayVisible) {
+                navBarInset + 22.dp
+            } else {
+                navBarInset + if (hasMiniPlayer) 154.dp else 88.dp
+            }
+            LumeGlassToast(
+                message = toastMessage,
+                hazeState = if (isOverlayVisible) null else hazeState,
+                accentColor = colors.accent,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp, vertical = 0.dp)
+                    .padding(bottom = toastBottomPadding)
+            )
         }
 
         selectedTrackForOptions?.let { track ->

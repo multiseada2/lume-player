@@ -1,116 +1,125 @@
 <div align="center">
 
-# ✨ Lume Player
+<img src="docs/assets/lume-logo.jpg" alt="Lume Player Logo" width="140" style="border-radius: 28px;" />
 
-**Um player de música Android que trata a sua biblioteca local com o capricho de um streaming.**
+# Lume Player V2
 
-Fundo dinâmico que respira com a capa do álbum, pílula flutuante de vidro,
-Live Updates na Now Bar e capas completadas automaticamente.
+**Reprodutor musical Android offline-first em Kotlin + Jetpack Compose + Media3, com estética AMOLED Liquid Glass & Fluted Glass + Obsidian Matte, editor real de tags MP3/FLAC, buscador de capas e arquitetura multi-fonte.**
 
-![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
-![Media3](https://img.shields.io/badge/Media3-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-0.1.0-blue?style=for-the-badge)
-![Status](https://img.shields.io/badge/status-em%20desenvolvimento-orange?style=for-the-badge)
+[![Version](https://img.shields.io/badge/version-2.0.0-F2A65A?style=for-the-badge)](https://github.com/multiseada2/lume-player/tree/feat/lume-v2)
+[![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029--36)-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://developer.android.com)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.1.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
+
+<br />
+
+<a href="https://github.com/multiseada2/lume-player/raw/apk-builds/LumePlayer-v2.0.0-debug.apk">
+  <img src="https://img.shields.io/badge/⬇%20Baixar%20APK%20V2.0.0%20(Debug)-F2A65A?style=for-the-badge&logo=android&logoColor=black" alt="Baixar APK V2.0.0" height="40" />
+</a>
+&nbsp;
+<a href="https://github.com/multiseada2/lume-player/archive/refs/heads/feat/lume-v2.zip">
+  <img src="https://img.shields.io/badge/📦%20Baixar%20Código--Fonte%20(.zip)-131316?style=for-the-badge&logo=github&logoColor=white" alt="Baixar Código-Fonte ZIP" height="40" />
+</a>
+
+<br /><br />
+
+<img src="docs/assets/lume-spectrum.gif" alt="Obsidian Matte Audio Spectrum Pill" width="520" />
 
 </div>
 
 ---
 
-## 🎧 O que é o Lume
-
-O Lume é um player de música **nativo** para Android, construído em Kotlin e
-Jetpack Compose, pensado para quem ainda guarda a própria biblioteca no aparelho
-e quer uma experiência no nível dos grandes streamings — sem depender deles.
-
-A interface segue uma regra simples: **vidro só no que flutua**. A navegação e o
-mini-player vivem numa pílula de vidro líquido sobre o conteúdo, enquanto a tela
-"Tocando agora" muda de cor conforme a capa da música, sobre um fundo preto
-AMOLED de verdade.
-
-## 🚀 Funcionalidades
-
-- 📚 **Biblioteca offline completa** — músicas, álbuns, artistas e busca direto
-  do MediaStore, com permissão guiada e linguagem simples
-- 🎨 **Fundo dinâmico pela capa** — paleta extraída da arte do álbum com
-  degradê animado na tela "Tocando agora"
-- 🫧 **Pílula flutuante de vidro** — navegação e mini-player em liquid glass
-  (Haze + AGSL), com refração e brilho de borda, só nos elementos flutuantes
-- ▶️ **Reprodução local com Media3** — MediaSession completa, fila, controles
-  do sistema e do fone
-- 🔔 **Live Updates (Android 16)** — notificação promovida com progresso,
-  pronta para a Now Bar dos Galaxy, com fallback para notificação de mídia comum
-- 🖼️ **Completar capas automaticamente** — busca capa, artista e álbum no
-  MusicBrainz + Cover Art Archive (com reserva no iTunes), sempre com prévia
-  antes de aplicar e cache local em Room
-- 🟢 **Arquitetura pronta para o Spotify** — módulo atrás de interface, tela de
-  conexão pronta para o App Remote SDK (requer Premium e client ID próprio)
-
-## 🛠️ Stack
-
-| Camada | Tecnologia |
-| --- | --- |
-| Linguagem | Kotlin |
-| UI | Jetpack Compose + Material 3 |
-| Reprodução | Media3 (ExoPlayer + MediaSession) |
-| Vidro | Haze (blur) + AGSL RuntimeShader |
-| Cor dinâmica | AndroidX Palette |
-| Banco local | Room |
-| Metadados | MusicBrainz, Cover Art Archive, iTunes Search |
-| Mínimo / alvo | Android 10 (API 29) / API 36 |
-
-## 🏗️ Arquitetura
-
-```
-app/src/main/java/com/joao/lume/
-├── data/          # MediaStore, Room, enriquecimento de metadados
-├── domain/        # modelos da biblioteca
-├── playback/      # serviço Media3, Live Updates, controlador
-├── spotify/       # interface do Spotify (App Remote na próxima etapa)
-├── ui/            # telas Compose, tema, vidro, componentes
-└── future/        # contratos da etapa 2 (letras, widget, equalizador)
-```
-
-## 📦 Como compilar
-
-Requer JDK 17 e Android SDK (platform 36 + build-tools 36).
-
-```bash
-git clone https://github.com/multiseada2/lume-player.git
-cd lume-player
-./gradlew assembleDebug
-```
-
-O APK sai em `app/build/outputs/apk/debug/`.
-
-> Para a integração com o Spotify, crie um app em
-> [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard),
-> copie o Client ID para `local.properties` (`spotify.client.id=...`, veja
-> `local.properties.example`) e gere um novo build. A reprodução pelo Spotify
-> exige conta Premium e o app oficial instalado.
-
-Notas detalhadas de build estão em [`docs/build-notes.md`](docs/build-notes.md)
-e o andamento do projeto em [`PROGRESS.md`](PROGRESS.md).
-
-## 🗺️ Roadmap
-
-- [x] Biblioteca offline + reprodução local
-- [x] Fundo dinâmico, pílula de vidro e mini-player
-- [x] Live Updates / Now Bar
-- [x] Completar capas e metadados com prévia
-- [ ] Spotify de verdade (App Remote + Web API)
-- [ ] Letras sincronizadas (LRCLIB)
-- [ ] Widget (Glance)
-- [ ] Equalizador, crossfade e temporizador de sono
-- [ ] Editor manual de metadados e capas
-
-## 📄 Licença
-
-Projeto pessoal em desenvolvimento. Todos os direitos reservados por enquanto.
+## ✨ Demonstração Visual
 
 <div align="center">
-
-Feito com Kotlin, Compose e um monte de skills de design. 🎶
-
+  <img src="docs/assets/lume-showcase.gif" alt="Lume Player V2 Showcase" width="280" />
 </div>
+
+<br />
+
+| Início & Liquid Glass | Tocando Agora (Dinâmico) | YouTube Music (Fluted Glass) | Editor de Metadados (MP3/FLAC) |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/assets/screen-home.jpg" alt="Tela Inicial" width="210" /> | <img src="docs/assets/screen-now-playing.jpg" alt="Tocando Agora" width="210" /> | <img src="docs/assets/screen-ytmusic-fluted.jpg" alt="YouTube Music Fluted Glass" width="210" /> | <img src="docs/assets/screen-editor-settings.jpg" alt="Editor de Metadados" width="210" /> |
+
+---
+
+## 🚀 Novidades da V2 (`2.0.0`)
+
+### 1. Editor Completo de Músicas e Metadados
+- Edição individual e **em lote** (seleção múltipla na Biblioteca) de **11 campos**: título, artista, álbum, artista do álbum, gênero, ano, nº da faixa, nº do disco, compositor, capa do álbum e imagem do artista.
+- **Gravação binária real** em **MP3 (ID3v2.3 + APIC)** e **FLAC (Vorbis Comment + PICTURE)** com backup automático `.bak` antes de sobrescrever, verificação de integridade, rollback em falha e suporte a `MediaStore.createWriteRequest()` no Android 11+.
+- Diferenciação transparente entre **alteração no banco de dados do app** vs **gravação direta no arquivo de áudio**, além de **Restaurar informações originais**.
+
+### 2. Buscador de Capas e Imagens com Corte 1:1
+- Sugestões automáticas baseadas nos metadados existentes.
+- Suporte oficial ao **Google Programmable Search Engine (Image Search)** quando configurado + **iTunes** e **Deezer** (zero scraping), priorizando capas quadradas em alta resolução.
+- Importação da **galeria**, **URL direta**, prévia em tamanho grande, **ajuste interativo de corte/zoom/enquadramento 1:1** e cache local inteligente.
+
+### 3. YouTube Music + Visual Fluted Glass & Obsidian Matte
+- Terceira fonte oficial via **Android Intents**, **App Links**, **YouTube Data API v3** (opcional) e **YouTube oEmbed oficial** para salvar links/playlists e vincular a músicas locais — 100% em conformidade com os termos da plataforma.
+- Interface em **Fluted Glass (vidro canelado vertical via AGSL Shader no Android 13+ / Canvas fallback)** + cartões **Obsidian Matte (`#070708` / `#0B0B0D` / `#131316`)**, badge glassmorphism `HI-RES`, botão Play/Pause branco puro de alto contraste e cápsula inferior com **12+12 barras de espectro simétricas em 60fps**.
+
+### 4. Nova Central de Configurações (8 Categorias Reais)
+- **Aparência e personalização:** Tema Escuro AMOLED / Claro / Sistema, cores de destaque, estilo do mini-player, animações, opacidade do vidro, exibição de capas e layout.
+- **Reprodução:** Autoplay, Retomar reprodução anterior, **Crossfade local (0–12s)**, **Gapless**, **Normalização de volume (`LoudnessEnhancer` local)**, **Sleep Timer** com fade-out, comportamento de fones e Live Updates (Android 16+).
+- **Biblioteca:** Pastas monitoradas/ignoradas, duração mínima, arquivos ocultos, deduplicação, ordenação padrão e restauração.
+- **Serviços e integrações:** Spotify, YouTube Music, Google CSE e Biblioteca local com credenciais criptografadas via **Android Keystore (AES-256-GCM)**.
+- **Armazenamento e cache:** Medição real de uso + limpeza segura (nunca apaga músicas originais).
+- **Privacidade e segurança:** Controle de histórico, pesquisas recentes, permissões e transparência.
+- **Backup e restauração:** Exportação/importação em JSON documentado (`lume_backup_v2.json`).
+- **Sobre o Lume:** Versão, licenças de código aberto, política de privacidade, termos e feedback.
+
+---
+
+## ⚡ Performance Auditada (V1 → V2)
+
+Resultados medidos em benchmark JVM com **2.000 faixas** ([`PERFORMANCE_AUDIT_V2.md`](docs/PERFORMANCE_AUDIT_V2.md)):
+
+| Métrica / Gargalo | V1 (`0.1.0`) | V2 (`2.0.0`) | Ganho |
+| :--- | :--- | :--- | :--- |
+| Resolução de capas (2.000 faixas) | `4,11 ms` + 2.000 syscalls `stat` na Main Thread | **`0,225 ms`** (zero disk I/O na Main Thread) | **18,2× mais rápido** |
+| Ticks de scrubber (250ms) | Recompunha `LumeAppRoot` + todas as abas | Isolado em `StateFlow<Long>` só na barra de progresso | **0 recomposições globais** |
+| Transição de paleta dinâmica | `staticCompositionLocalOf` (árvore inteira) | `compositionLocalOf` (somente consumidores) | **Sem jank em 120Hz** |
+| Cold-start da biblioteca | Aguardava scan completo do MediaStore | Cache instantâneo Room (`cached_local_tracks`) + paginação | **Abertura imediata** |
+
+---
+
+## 🏗️ Arquitetura Modular Multi-Fonte
+
+```text
+app/src/main/java/com/joao/lume/
+├── domain/
+│   ├── model/         # Track, ExternalMusicItem, AlbumSummary, ArtistSummary, PlaybackState
+│   └── provider/      # MusicProvider, ProviderCapabilities, MultiSourceMusicHub
+├── data/
+│   ├── local/         # Room DB v2 (MIGRATION_1_2, cached_local_tracks, overrides, yt_links)
+│   ├── mediastore/    # MediaStoreMusicScanner (filtros por pasta, duração e ocultos)
+│   ├── metadata/      # AudioTagWriter (MP3 ID3v2.3 + FLAC Vorbis/Picture + backup .bak)
+│   ├── artwork/       # ArtworkSearchClient (Google CSE + iTunes + Deezer + Crop 1:1)
+│   ├── youtube/       # YouTubeMusicProvider (App Links, Intents, Data API v3, oEmbed)
+│   ├── provider/      # LocalMusicProvider
+│   ├── settings/      # LumeSettings, LumePreferencesRepository, SecureTokenStore, StorageManager
+│   └── backup/        # LumeBackupManager (JSON v2)
+├── playback/          # LumePlaybackService (ExoPlayer, LoudnessEnhancer, Live Updates) + PlaybackController
+├── spotify/           # SpotifyController + MusicProvider adapter
+└── ui/
+    ├── glass/         # LiquidGlass.kt + FlutedGlass.kt (AGSL Shaders + Obsidian Matte)
+    ├── components/    # FloatingNavigationChrome, TrackListComponents, MicroInteractions
+    └── screens/       # Home, Library, NowPlaying, YouTubeMusic, Spotify, Search, Editor, ArtworkSearch, Settings
+```
+
+---
+
+## 🛠️ Como Compilar
+
+1. Clone o repositório na branch `feat/lume-v2`:
+   ```bash
+   git clone -b feat/lume-v2 https://github.com/multiseada2/lume-player.git
+   cd lume-player
+   ```
+2. *(Opcional)* Copie `local.properties.example` para `local.properties` caso deseje embutir chaves opcionais (`spotify.client.id`, `google.cse.api.key`, `google.cse.cx`, `youtube.api.key`). Todas também podem ser configuradas dentro do app (criptografadas via Android Keystore).
+3. Execute os testes e gere o APK:
+   ```bash
+   ./gradlew testDebugUnitTest assembleDebug
+   ```
+   O APK será gerado em `app/build/outputs/apk/debug/app-debug.apk`.

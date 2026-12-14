@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist acoustic prism / luminous bars representing Lume -->
+    <path
+        android:fillColor="#F2A65A"
+        android:pathData="M36,44C36,41.79 37.79,40 40,40C42.21,40 44,41.79 44,44V64C44,66.21 42.21,68 40,68C37.79,68 36,66.21 36,64V44Z" />
+    <path
+        android:fillColor="#FAF7F2"
+        android:pathData="M50,33C50,30.79 51.79,29 54,29C56.21,29 58,30.79 58,33V75C58,77.21 56.21,79 54,79C51.79,79 50,77.21 50,75V33Z" />
+    <path
+        android:fillColor="#F2A65A"
+        android:pathData="M64,47C64,44.79 65.79,43 68,43C70.21,43 72,44.79 72,47V61C72,63.21 70.21,65 68,65C65.79,65 64,63.21 64,61V47Z" />
+</vector>

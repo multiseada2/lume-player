@@ -1,0 +1,8 @@
+# Copie este arquivo para local.properties (nunca commitar local.properties).
+# Caminho do Android SDK (opcional se ANDROID_HOME estiver definido):
+# sdk.dir=/caminho/para/android-sdk
+
+# Client ID do Spotify Developer (obtenha em https://developer.spotify.com/dashboard).
+# Deixe vazio se ainda não configurou: o Lume funcionará 100% offline e exibirá
+# a tela de configuração na aba Spotify.
+spotify.client.id=

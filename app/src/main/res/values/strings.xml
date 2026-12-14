@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Lume</string>
+    <string name="notification_channel_playback">Reprodução de música</string>
+    <string name="notification_channel_playback_desc">Controles da faixa em reprodução na tela de bloqueio e barra de notificações</string>
+    <string name="notification_channel_live_update">Tocando agora ao vivo</string>
+    <string name="notification_channel_live_update_desc">Progresso ao vivo da música no Now Bar e barra de status do Android 16</string>
+    <string name="action_play">Tocar</string>
+    <string name="action_pause">Pausar</string>
+    <string name="action_next">Próxima</string>
+    <string name="action_previous">Anterior</string>
+</resources>

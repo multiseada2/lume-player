@@ -59,6 +59,7 @@ import com.joao.lume.ui.components.TrackOptionsBottomSheet
 import com.joao.lume.ui.screens.ArtworkSearchScreen
 import com.joao.lume.ui.screens.AudioPermissionScreen
 import com.joao.lume.ui.screens.EnrichmentScreen
+import com.joao.lume.ui.screens.HelpTutorialsScreen
 import com.joao.lume.ui.screens.HomeScreen
 import com.joao.lume.ui.screens.LibraryScreen
 import com.joao.lume.ui.screens.MetadataEditorScreen
@@ -66,6 +67,7 @@ import com.joao.lume.ui.screens.NowPlayingScreen
 import com.joao.lume.ui.screens.SearchScreen
 import com.joao.lume.ui.screens.SettingsCategory
 import com.joao.lume.ui.screens.SettingsScreen
+import com.joao.lume.ui.screens.SpotifyPreviewScreen
 import com.joao.lume.ui.screens.SpotifyScreen
 import com.joao.lume.ui.screens.YouTubeMusicScreen
 import com.joao.lume.ui.theme.LocalLumeColors
@@ -108,6 +110,7 @@ fun LumeAppRoot(
         val spotifyStatus by viewModel.spotifyStatus.collectAsStateWithLifecycle()
         val spotifyLibrary by viewModel.spotifyLibrary.collectAsStateWithLifecycle()
         val isLoadingSpotifyLibrary by viewModel.isLoadingSpotifyLibrary.collectAsStateWithLifecycle()
+        val spotifyPreviewState by viewModel.spotifyPreviewState.collectAsStateWithLifecycle()
         val spotifySearchResults by viewModel.spotifySearchResults.collectAsStateWithLifecycle()
         val isSpotifySearching by viewModel.isSpotifySearching.collectAsStateWithLifecycle()
         val youtubeStatus by viewModel.youtubeStatus.collectAsStateWithLifecycle()
@@ -339,6 +342,8 @@ fun LumeAppRoot(
                                         onOpenServicesSettings = { viewModel.openSettings(SettingsCategory.SERVICES.name) },
                                         onSearchSpotify = viewModel::searchSpotify,
                                         onOpenSpotifyUrl = viewModel::openSpotifyUrl,
+                                        onPreviewSpotifyLink = viewModel::openSpotifyLink,
+                                        onOpenHelp = viewModel::openHelp,
                                         onNotify = viewModel::showToast
                                     )
 
@@ -518,7 +523,51 @@ fun LumeAppRoot(
                         onOpenAppSystemSettings = onOpenAppSettings,
                         onExportBackup = viewModel::requestBackupExport,
                         onImportBackup = viewModel::requestBackupImport,
+                        onOpenHelp = viewModel::openHelp,
                         onNotify = viewModel::showToast
+                    )
+                }
+            }
+
+            if (navState.isHelpOpen) {
+                OverlayTouchBarrier {
+                    HelpTutorialsScreen(
+                        settings = settings,
+                        spotifyStatus = spotifyStatus,
+                        youtubeStatus = youtubeStatus,
+                        hasAudioPermission = viewModel.hasAudioPermission(),
+                        onBack = viewModel::closeHelp,
+                        onSaveSpotifyClientId = { clientId ->
+                            viewModel.saveEncryptedSecret(
+                                com.joao.lume.data.settings.SecureTokenStore.KEY_SPOTIFY_CLIENT_ID,
+                                clientId
+                            )
+                        },
+                        onConnectSpotify = viewModel::requestSpotifyConnect,
+                        onTestSpotifyLink = viewModel::openSpotifyLink,
+                        onSaveTutorialVideoUrl = viewModel::saveTutorialVideoUrl,
+                        onNotify = viewModel::showToast
+                    )
+                }
+            }
+
+            if (navState.isSpotifyPreviewOpen) {
+                OverlayTouchBarrier {
+                    SpotifyPreviewScreen(
+                        state = spotifyPreviewState,
+                        findLocalMatch = viewModel::findLocalTrackMatch,
+                        onBack = viewModel::closeSpotifyPreview,
+                        onRetry = viewModel::openSpotifyLink,
+                        onLoadMore = viewModel::loadMoreSpotifyPreviewTracks,
+                        onOpenInSpotify = viewModel::openSpotifyUrl,
+                        onPlayLocalMatch = { track ->
+                            playTracksWithNotificationCheck(listOf(track), 0)
+                            viewModel.showToast("Tocando correspondência local: ${track.displayTitle}")
+                        },
+                        onOpenSpotifySetup = {
+                            viewModel.closeSpotifyPreview()
+                            viewModel.openHelp()
+                        }
                     )
                 }
             }

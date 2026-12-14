@@ -82,6 +82,7 @@ import com.joao.lume.BuildConfig
 import com.joao.lume.data.backup.BackupOptions
 import com.joao.lume.data.settings.AccentPreset
 import com.joao.lume.data.settings.ExternalOpenBehavior
+import com.joao.lume.data.settings.GlassQuality
 import com.joao.lume.data.settings.HeadsetDisconnectAction
 import com.joao.lume.data.settings.LibraryLayout
 import com.joao.lume.data.settings.LumeSettings
@@ -102,6 +103,7 @@ import com.joao.lume.ui.ServiceCredentialStatus
 import com.joao.lume.ui.components.LumeSpectrum
 import com.joao.lume.ui.components.LumeWordmark
 import com.joao.lume.ui.components.formatDurationMs
+import com.joao.lume.ui.theme.LocalGlassQuality
 import com.joao.lume.ui.theme.LocalLumeColors
 
 enum class SettingsCategory(
@@ -117,7 +119,8 @@ enum class SettingsCategory(
     STORAGE("Armazenamento e cache", "Espaço usado, cache de capas e arquivos temporários", Icons.Rounded.Storage),
     PRIVACY("Privacidade e segurança", "Keystore AES-GCM, histórico, pesquisas e permissões", Icons.Rounded.Security),
     BACKUP("Backup e restauração", "Exportar e importar playlists, capas e preferências", Icons.Rounded.Backup),
-    ABOUT("Sobre o Lume", "Versão 3.1, licenças, privacidade e suporte", Icons.Rounded.Info)
+    HELP("Ajuda e tutoriais", "Guia Spotify, links padrão, YouTube Music e diagnóstico", Icons.Rounded.Info),
+    ABOUT("Sobre o Lume", "Versão 3.2, licenças, privacidade e suporte", Icons.Rounded.Info)
 }
 
 @Composable
@@ -163,6 +166,7 @@ fun SettingsScreen(
     onOpenAppSystemSettings: () -> Unit,
     onExportBackup: (BackupOptions) -> Unit,
     onImportBackup: () -> Unit,
+    onOpenHelp: () -> Unit = {},
     onNotify: (String) -> Unit = {}
 ) {
     LaunchedEffect(activeCategory) {
@@ -363,6 +367,12 @@ fun SettingsScreen(
                             onImportBackup = onImportBackup
                         )
                     }
+                    SettingsCategory.HELP -> item {
+                        LaunchedEffect(Unit) {
+                            onSelectCategory(null)
+                            onOpenHelp()
+                        }
+                    }
                     SettingsCategory.ABOUT -> item {
                         AboutSettingsSection()
                     }
@@ -519,6 +529,24 @@ private fun AppearanceSettingsSection(
                     selected = settings.libraryLayout == layout,
                     accent = colors.accent,
                     onClick = { onUpdate { it.copy(libraryLayout = layout) } }
+                )
+            }
+        }
+
+        SettingsCard("Qualidade do Liquid Glass") {
+            val effectiveQuality = LocalGlassQuality.current
+            Text(
+                text = "Perfil ativo neste aparelho: ${effectiveQuality.label}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.accent
+            )
+            GlassQuality.entries.forEach { quality ->
+                SettingsChoiceRow(
+                    title = quality.label,
+                    subtitle = quality.description,
+                    selected = settings.glassQuality == quality,
+                    accent = colors.accent,
+                    onClick = { onUpdate { it.copy(glassQuality = quality) } }
                 )
             }
         }

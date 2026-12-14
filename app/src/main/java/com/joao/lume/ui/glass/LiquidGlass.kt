@@ -18,7 +18,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.joao.lume.data.settings.GlassQuality
 import com.joao.lume.ui.theme.LocalGlassOpacity
+import com.joao.lume.ui.theme.LocalGlassQuality
 import com.joao.lume.ui.theme.LocalLumeColors
 import com.joao.lume.ui.theme.LocalReducedMotion
 import dev.chrisbanes.haze.HazeState
@@ -75,9 +77,11 @@ half4 main(float2 fragCoord) {
 """
 
 /**
- * Floating-only Liquid Glass surface reactive to [LocalGlassOpacity], [LocalLumeColors],
- * and [LocalReducedMotion] (falls back to clean solid tinted surface when opacity >= 0.96
- * or reduced motion is active).
+ * Floating-only Adaptive Liquid Glass surface reactive to [LocalGlassQuality], [LocalGlassOpacity],
+ * [LocalLumeColors], and [LocalReducedMotion]:
+ * - FULL: Haze real-time blur + AGSL specular rim (API 33+)
+ * - BALANCED: Reduced-radius Haze blur + clean gradient hairline border (no AGSL pass)
+ * - LITE: High-contrast translucent gradient fill + crisp border (zero real-time blur cost)
  */
 @Composable
 fun Modifier.liquidGlass(
@@ -92,17 +96,26 @@ fun Modifier.liquidGlass(
     val userOpacity = LocalGlassOpacity.current.coerceIn(0.45f, 1.0f)
     val colors = LocalLumeColors.current
     val reducedMotion = LocalReducedMotion.current
+    val quality = LocalGlassQuality.current
 
-    // Scale user opacity preference visibly across translucent -> near-solid
-    val effectiveAlpha = ((scrimAlpha * 0.45f) + (userOpacity * 0.58f)).coerceIn(0.35f, 0.97f)
+    val effectiveAlpha = when (quality) {
+        GlassQuality.LITE -> ((scrimAlpha * 0.35f) + (userOpacity * 0.65f) + 0.14f).coerceIn(0.84f, 0.98f)
+        else -> ((scrimAlpha * 0.45f) + (userOpacity * 0.58f)).coerceIn(0.35f, 0.97f)
+    }
     val baseGlassColor = colors.glassTint
     val baseModifier = this.clip(shape)
 
-    val withBackdrop = if (hazeState != null && userOpacity < 0.96f && !reducedMotion) {
-        val dynamicBlur = (blurRadius.value * (1.15f - userOpacity * 0.35f)).coerceIn(8f, 28f).dp
+    val useRealTimeBlur = hazeState != null &&
+        userOpacity < 0.96f &&
+        !reducedMotion &&
+        quality != GlassQuality.LITE
+
+    val withBackdrop = if (useRealTimeBlur) {
+        val blurScale = if (quality == GlassQuality.BALANCED) 0.65f else 1.0f
+        val dynamicBlur = (blurRadius.value * blurScale * (1.15f - userOpacity * 0.35f)).coerceIn(6f, 26f).dp
         baseModifier.hazeEffect(state = hazeState) {
             this.blurRadius = dynamicBlur
-            this.noiseFactor = if (colors.isDark) 0.03f else 0.015f
+            this.noiseFactor = if (quality == GlassQuality.FULL && colors.isDark) 0.025f else 0f
             this.tints = listOf(
                 HazeTint(baseGlassColor.copy(alpha = effectiveAlpha)),
                 HazeTint(accentTint.copy(alpha = if (colors.isDark) 0.045f else 0.03f))
@@ -110,7 +123,7 @@ fun Modifier.liquidGlass(
         }
     } else {
         val topSurface = if (colors.isDark) baseGlassColor else colors.surface
-        val bottomSurface = if (colors.isDark) colors.backgroundElevated else colors.backgroundElevated
+        val bottomSurface = colors.backgroundElevated
         baseModifier.background(
             brush = Brush.verticalGradient(
                 colors = listOf(
@@ -123,8 +136,12 @@ fun Modifier.liquidGlass(
     }
 
     val effectiveRim = if (colors.isDark) rimIntensity else rimIntensity * 0.55f
+    val useAgslRim = quality == GlassQuality.FULL &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        colors.isDark &&
+        !reducedMotion
 
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && colors.isDark && !reducedMotion) {
+    return if (useAgslRim) {
         val shader = remember { RuntimeShader(LIQUID_GLASS_EDGE_AGSL) }
         withBackdrop.drawWithCache {
             val radiusPx = cornerRadius.toPx()

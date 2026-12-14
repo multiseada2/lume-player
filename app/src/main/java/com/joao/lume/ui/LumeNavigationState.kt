@@ -16,11 +16,15 @@ data class LumeNavigationState(
     val activeSettingsCategoryName: String? = null,
     val isEnrichmentOpen: Boolean = false,
     val isMetadataEditorOpen: Boolean = false,
-    val isArtworkSearchOpen: Boolean = false
+    val isArtworkSearchOpen: Boolean = false,
+    val isSpotifyPreviewOpen: Boolean = false,
+    val isHelpOpen: Boolean = false
 ) {
     val hasActiveOverlay: Boolean
         get() = isArtworkSearchOpen ||
             isMetadataEditorOpen ||
+            isSpotifyPreviewOpen ||
+            isHelpOpen ||
             isSettingsOpen ||
             isEnrichmentOpen ||
             isNowPlayingOpen
@@ -56,6 +60,8 @@ data class LumeNavigationState(
         return when {
             isArtworkSearchOpen -> copy(isArtworkSearchOpen = false) to true
             isMetadataEditorOpen -> copy(isMetadataEditorOpen = false) to true
+            isSpotifyPreviewOpen -> copy(isSpotifyPreviewOpen = false) to true
+            isHelpOpen -> copy(isHelpOpen = false) to true
             isSettingsOpen && activeSettingsCategoryName != null ->
                 copy(activeSettingsCategoryName = null) to true
             isSettingsOpen -> copy(isSettingsOpen = false, activeSettingsCategoryName = null) to true

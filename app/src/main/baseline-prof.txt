@@ -1,0 +1,41 @@
+# Lume Player — Initial Baseline Profile (HRF)
+# Crafted specifically for com.joao.lume hot startup, Compose UI, Media3 playback, and Coil image pipeline.
+# Refine on a real device via:
+#   ./gradlew :benchmark:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.joao.lume.benchmark.BaselineProfileGenerator
+
+# Application & Activity cold start
+HSPLcom/joao/lume/LumeApplication;->**(**)**
+HSPLcom/joao/lume/MainActivity;->**(**)**
+HSPLcom/joao/lume/di/AppContainer;->**(**)**
+
+# ViewModel & navigation state
+HSPLcom/joao/lume/ui/LumeViewModel;->**(**)**
+HSPLcom/joao/lume/ui/LumeNavigationState;->**(**)**
+HSPLcom/joao/lume/ui/LumeAppRootKt;->**(**)**
+
+# Theme, Adaptive Liquid Glass & core components
+HSPLcom/joao/lume/ui/theme/LumeThemeKt;->**(**)**
+HSPLcom/joao/lume/ui/theme/LumePalette;->**(**)**
+HSPLcom/joao/lume/ui/glass/LiquidGlassKt;->**(**)**
+HSPLcom/joao/lume/ui/components/LumeNavigationKt;->**(**)**
+HSPLcom/joao/lume/ui/components/LumeMiniPlayerKt;->**(**)**
+HSPLcom/joao/lume/ui/components/LumeSpectrumKt;->**(**)**
+HSPLcom/joao/lume/ui/components/TrackListComponentsKt;->**(**)**
+HSPLcom/joao/lume/ui/components/DynamicMeshBackgroundKt;->**(**)**
+
+# Primary screens
+HSPLcom/joao/lume/ui/screens/HomeScreenKt;->**(**)**
+HSPLcom/joao/lume/ui/screens/LibraryScreenKt;->**(**)**
+HSPLcom/joao/lume/ui/screens/NowPlayingScreenKt;->**(**)**
+HSPLcom/joao/lume/ui/screens/SpotifyScreenKt;->**(**)**
+HSPLcom/joao/lume/ui/screens/YouTubeMusicScreenKt;->**(**)**
+HSPLcom/joao/lume/ui/screens/SettingsScreenKt;->**(**)**
+
+# Playback & local library
+HSPLcom/joao/lume/playback/PlaybackController;->**(**)**
+HSPLcom/joao/lume/playback/LumePlaybackService;->**(**)**
+HSPLcom/joao/lume/data/repository/MusicRepository;->**(**)**
+HSPLcom/joao/lume/data/settings/LumePreferencesRepository;->**(**)**
+HSPLcom/joao/lume/data/settings/LumeSettings;->**(**)**
+HSPLcom/joao/lume/domain/model/Track;->**(**)**
+HSPLcom/joao/lume/domain/model/PlaybackState;->**(**)**

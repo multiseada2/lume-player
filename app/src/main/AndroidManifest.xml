@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Local audio library permissions -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -42,6 +43,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Lume">
 
+        <profileable
+            android:shell="true"
+            tools:targetApi="29" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -51,6 +56,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- OAuth PKCE callback for Lume Spotify integration -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -58,6 +64,29 @@
                 <data
                     android:scheme="lume"
                     android:host="spotify-callback" />
+            </intent-filter>
+            <!-- Spotify web URLs (user selects Lume via Android "Abrir por padrão" or chooser) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="open.spotify.com" />
+                <data android:scheme="http" android:host="open.spotify.com" />
+                <data android:scheme="https" android:host="spotify.com" />
+                <data android:scheme="https" android:host="link.tospotify.com" />
+            </intent-filter>
+            <!-- Spotify native URI scheme -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="spotify" />
+            </intent-filter>
+            <!-- Share sheet (ACTION_SEND text/plain) for Spotify & YouTube links -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 

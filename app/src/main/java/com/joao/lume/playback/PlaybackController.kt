@@ -27,11 +27,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Collections
 
 /**
- * Optimized V2 PlaybackController:
+ * Optimized V3.2 PlaybackController:
  * - Decouples 250ms scrubber [positionMs] from [state] to eliminate root Compose recompositions.
+ * - Caches [MediaItem] instances by track metadata key and builds queue lists off the Main thread.
+ * - Avoids rebuilding Media3 queue on library updates unless a queued track actually changed.
  * - Real Sleep Timer with smooth fade-out before pausing.
  * - Real Crossfade volume ramp for LOCAL tracks only (never applied to external streams).
  * - Persists last played track/position for Resume Last Playback.
@@ -53,6 +57,13 @@ class PlaybackController(
     private var hasRestoredLastSession: Boolean = false
 
     private val trackLookup = LinkedHashMap<String, Track>()
+    private val mediaItemCache: MutableMap<String, MediaItem> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, MediaItem>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MediaItem>?): Boolean {
+                return size > 2048
+            }
+        }
+    )
 
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -87,8 +98,17 @@ class PlaybackController(
     }
 
     fun updateLibrarySnapshot(tracks: List<Track>) {
-        tracks.forEach { trackLookup[it.id] = it }
-        controller?.let { syncFromController(it, forceQueueRebuild = true) }
+        val queuedIdSet = if (lastQueueMediaIds.isEmpty()) emptySet() else lastQueueMediaIds.toHashSet()
+        var queuedTrackChanged = false
+        tracks.forEach { track ->
+            val previous = trackLookup.put(track.id, track)
+            if (queuedIdSet.contains(track.id) && previous != track) {
+                queuedTrackChanged = true
+            }
+        }
+        if (queuedTrackChanged) {
+            controller?.let { syncFromController(it, forceQueueRebuild = true) }
+        }
 
         // Restore last playback session once when library becomes available
         if (!hasRestoredLastSession && tracks.isNotEmpty()) {
@@ -108,7 +128,9 @@ class PlaybackController(
         scope.launch {
             val mc = awaitController() ?: return@launch
             if (mc.mediaItemCount > 0) return@launch
-            val items = tracks.map { it.toMediaItem() }
+            val items = withContext(Dispatchers.Default) {
+                tracks.map { it.toMediaItemCached() }
+            }
             mc.setMediaItems(items, startIndex, positionMs.coerceAtLeast(0L))
             mc.prepare()
             _positionMs.value = positionMs.coerceAtLeast(0L)
@@ -123,7 +145,9 @@ class PlaybackController(
 
         scope.launch {
             val mc = awaitController() ?: return@launch
-            val items = tracks.map { it.toMediaItem() }
+            val items = withContext(Dispatchers.Default) {
+                tracks.map { it.toMediaItemCached() }
+            }
             mc.volume = 1f
             mc.setMediaItems(items, safeIndex, 0L)
             mc.prepare()
@@ -441,6 +465,17 @@ class PlaybackController(
             isConnected = true,
             activeSource = currentTrack?.source ?: TrackSource.LOCAL
         )
+    }
+
+    private fun Track.toMediaItemCached(): MediaItem {
+        val artKey = if (hasValidEnrichedCover && !enrichedCoverPath.isNullOrBlank()) {
+            enrichedCoverPath
+        } else {
+            albumArtUri?.toString().orEmpty()
+        }
+        val cacheKey = "$id|$displayTitle|$displayArtist|$displayAlbum|$artKey"
+        mediaItemCache[cacheKey]?.let { return it }
+        return toMediaItem().also { mediaItemCache[cacheKey] = it }
     }
 
     private fun Track.toMediaItem(): MediaItem {

@@ -94,6 +94,8 @@ fun SpotifyScreen(
     onOpenServicesSettings: () -> Unit = {},
     onSearchSpotify: (String) -> Unit = {},
     onOpenSpotifyUrl: (String) -> Unit = {},
+    onPreviewSpotifyLink: (String) -> Unit = {},
+    onOpenHelp: () -> Unit = {},
     onNotify: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -102,6 +104,7 @@ fun SpotifyScreen(
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var searchQuery by remember { mutableStateOf("") }
+    var pasteLinkInput by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = modifier
@@ -138,11 +141,22 @@ fun SpotifyScreen(
                         color = colors.textSecondary
                     )
                 }
-                Text(
-                    text = "Spotify",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = colors.textPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Spotify",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = colors.textPrimary
+                    )
+                    OutlinedButton(onClick = onOpenHelp) {
+                        Icon(Icons.Rounded.Info, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Guia 10 passos")
+                    }
+                }
             }
         }
 
@@ -152,6 +166,65 @@ fun SpotifyScreen(
                     isPlaying = playbackState.isPlaying,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                 )
+            }
+        }
+
+        // Open any Spotify URL (works pre-OAuth via oEmbed and full tracklist post-OAuth)
+        item(key = "spotify_paste_link") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.divider, RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Abrir link do Spotify",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textPrimary
+                )
+                OutlinedTextField(
+                    value = pasteLinkInput,
+                    onValueChange = { pasteLinkInput = it },
+                    singleLine = true,
+                    placeholder = { Text("Cole open.spotify.com/track/... álbum ou playlist") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            onPreviewSpotifyLink(pasteLinkInput)
+                            pasteLinkInput = ""
+                        },
+                        enabled = pasteLinkInput.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SpotifyBrandGreen,
+                            contentColor = Color.Black
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Abrir prévia")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val clipText = clipboard.getText()?.text.orEmpty().trim()
+                            if (clipText.isNotBlank()) {
+                                pasteLinkInput = clipText
+                                onPreviewSpotifyLink(clipText)
+                            } else {
+                                onNotify("Área de transferência vazia.")
+                            }
+                        }
+                    ) {
+                        Text("Colar")
+                    }
+                }
             }
         }
 

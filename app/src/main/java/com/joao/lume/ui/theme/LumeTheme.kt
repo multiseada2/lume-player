@@ -132,9 +132,30 @@ object LumeShapes {
 }
 
 object LumeMotion {
+    const val QUICK_MS = 120
     const val FAST_MS = 140
     const val STANDARD_MS = 200
-    const val EMPHASIZED_MS = 240
+    const val EMPHASIZED_MS = 280
+    const val AMBIENT_COLOR_MS = 520
+
+    val QuickEasing = FastOutSlowInEasing
+    val StandardEasing = FastOutSlowInEasing
+    val EmphasizedEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+    fun <T> quickSpec(reducedMotion: Boolean) =
+        if (reducedMotion) snap<T>() else tween<T>(durationMillis = QUICK_MS, easing = QuickEasing)
+
+    fun <T> standardSpec(reducedMotion: Boolean) =
+        if (reducedMotion) snap<T>() else tween<T>(durationMillis = STANDARD_MS, easing = StandardEasing)
+
+    fun <T> emphasizedSpec(reducedMotion: Boolean) =
+        if (reducedMotion) snap<T>() else tween<T>(durationMillis = EMPHASIZED_MS, easing = EmphasizedEasing)
+
+    fun <T> springSpec(reducedMotion: Boolean) =
+        if (reducedMotion) snap<T>() else androidx.compose.animation.core.spring<T>(
+            dampingRatio = 0.84f,
+            stiffness = 420f
+        )
 }
 
 @Immutable
@@ -174,6 +195,27 @@ val LocalReducedMotion = staticCompositionLocalOf { false }
 val LocalHapticsEnabled = compositionLocalOf { true }
 val LocalShowArtwork = compositionLocalOf { true }
 val LocalGlassOpacity = compositionLocalOf { 0.72f }
+val LocalGlassQuality = compositionLocalOf { com.joao.lume.data.settings.GlassQuality.BALANCED }
+
+fun resolveEffectiveGlassQuality(
+    context: Context,
+    requested: com.joao.lume.data.settings.GlassQuality,
+    reducedMotion: Boolean
+): com.joao.lume.data.settings.GlassQuality {
+    if (reducedMotion) return com.joao.lume.data.settings.GlassQuality.LITE
+    if (requested != com.joao.lume.data.settings.GlassQuality.AUTO) return requested
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+    val isLowRam = am?.isLowRamDevice == true
+    val memoryClass = am?.memoryClass ?: 256
+    return when {
+        isLowRam || memoryClass < 192 || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ->
+            com.joao.lume.data.settings.GlassQuality.LITE
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && memoryClass >= 256 ->
+            com.joao.lume.data.settings.GlassQuality.FULL
+        else ->
+            com.joao.lume.data.settings.GlassQuality.BALANCED
+    }
+}
 
 fun isReducedMotionEnabled(context: Context): Boolean {
     return try {
@@ -412,6 +454,10 @@ fun LumeTheme(
         )
     }
 
+    val effectiveGlassQuality = remember(context, settings.glassQuality, reducedMotion) {
+        resolveEffectiveGlassQuality(context, settings.glassQuality, reducedMotion)
+    }
+
     CompositionLocalProvider(
         LocalDynamicPalette provides animatedPalette,
         LocalLumeColors provides semanticColors,
@@ -419,7 +465,8 @@ fun LumeTheme(
         LocalReducedMotion provides reducedMotion,
         LocalHapticsEnabled provides settings.hapticsEnabled,
         LocalShowArtwork provides settings.showArtwork,
-        LocalGlassOpacity provides settings.glassOpacity
+        LocalGlassOpacity provides settings.glassOpacity,
+        LocalGlassQuality provides effectiveGlassQuality
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -444,4 +491,9 @@ object LumeThemeAccess {
         @Composable
         @ReadOnlyComposable
         get() = LocalReducedMotion.current
+
+    val glassQuality: com.joao.lume.data.settings.GlassQuality
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalGlassQuality.current
 }

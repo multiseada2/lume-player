@@ -1,5 +1,42 @@
 # Lume Player — Progresso do Projeto
 
+## Versão 3.2.0 (`feat/lume-v3.1`, `versionCode = 6`) — Square Update (Performance, Adaptive Glass, Links Spotify & Tutoriais)
+
+### Concluído e verificado (compilação + lint + 24/24 testes JVM)
+- **Auditoria & Skills (`docs/SQUARE_REFERENCE_ANALYSIS.md`, `.agents/skills/`):**
+  - Sincronizadas skills `lume-motion-design` e `lume-performance-profiling` e documentada análise arquitetural e de licenças (GPL-3.0/AGPL) do projeto de referência Square — nenhuma linha de código GPL ou credencial foi copiada.
+- **Correções anti-stutter & Startup (`PlaybackController`, `AppContainer`, `FlutedGlass`, `DynamicMeshBackground`, `LumeSpectrum`):**
+  - `PlaybackController`: cache LRU de `MediaItem` (até 2048 entradas), construção de listas de `MediaItem` em `Dispatchers.Default` e rebuild seletivo da fila em `updateLibrarySnapshot` apenas quando uma faixa da fila atual realmente muda.
+  - `AppContainer`: inicialização `by lazy` dos clientes de rede, imagem, backup, tags e provedores para reduzir trabalho em `Application.onCreate()`.
+  - `FlutedGlass`: `RuntimeShader` memorizado (`remember`) e faixas ópticas cacheadas via `drawWithCache` (zero alocação por frame).
+  - `DynamicMeshBackground`: pré-construção dos 3 `Brush` radiais via `drawWithCache` + `translate` (zero alocação de `Brush` por frame).
+  - `LumeSpectrum`: `Path` memorizado (`rewind()`) e parâmetro `isVisible` para pausar animação/FFT fora de foco.
+- **Adaptive Liquid Glass & Motion Tokens (`LumeSettings`, `LumeTheme`, `LiquidGlass`, `SettingsScreen`):**
+  - Novo `GlassQuality` (`AUTO`, `FULL`, `BALANCED`, `LITE`) persistido em `LumeSettings`, com resolução automática por RAM/API em `resolveEffectiveGlassQuality` e controle em **Configurações > Aparência e personalização**.
+  - Motion tokens expandidos (`QUICK_MS`, `FAST_MS`, `STANDARD_MS`, `EMPHASIZED_MS`, `springSpec`) respeitando `LocalReducedMotion`.
+- **Baseline Profile, `ProfileInstaller` & Módulo `:benchmark` (`app/build.gradle.kts`, `baseline-prof.txt`, `benchmark/`):**
+  - Adicionados `androidx.profileinstaller:1.4.1`, `<profileable android:shell="true"/>`, buildTypes `dev` (release-like, `isDebuggable=false`, 52 MB) e `benchmark`, além de `app/src/main/baseline-prof.txt` próprio compilado em `compileDevArtProfile`.
+  - Criado módulo `:benchmark` (`StartupBenchmark`, `ScrollAndNavigationBenchmark`, `BaselineProfileGenerator`) compilado com sucesso via `:benchmark:assembleBenchmark`.
+- **Roteamento de Links Spotify & Tela de Prévia (`SpotifyLinkParser`, `SpotifyPreviewClient`, `SpotifyPreviewScreen`, `MainActivity`, `SpotifyScreen`):**
+  - Parser próprio para `open.spotify.com` (incluindo `/intl-xx/` e limpeza de `?si=`), `spotify:` URIs, `link.tospotify.com` e extração de texto compartilhado (`ACTION_SEND`).
+  - Prévia pública via Spotify oEmbed antes do OAuth e carregamento completo via Web API (`/v1/tracks`, `/v1/albums`, `/v1/playlists` com `/items` + fallback `/tracks` e paginação) após OAuth, com detecção honesta de **correspondência local** na biblioteca do aparelho.
+- **Central de Ajuda e Tutoriais (`HelpTutorialsScreen`, `SettingsCategory.HELP`):**
+  - Assistente passo a passo do Spotify (Dashboard, cópia de `lume://spotify-callback`, Client ID sem senha, status real, atalho direto para **"Abrir por padrão"** do Android, teste de link), guia YouTube Music, slot configurável de vídeo tutorial do YouTube (validado via `YouTubeLinkParser`, sem URL ou thumbnail inventada) e relatório de diagnóstico sem segredos.
+- **Relatórios técnicos criados:** `docs/PERFORMANCE_AUDIT_V3_1.md`, `docs/BASELINE_PROFILE_REPORT.md`, `docs/MOTION_REVIEW.md`, `docs/SPOTIFY_TUTORIAL.md`.
+
+### Verificação executada
+- `:app:testDebugUnitTest`: **24/24 testes JVM aprovados** (0 falhas, 0 erros).
+- `:app:lintDebug` e `:app:lintVitalDev`: **0 erros**.
+- `:app:assembleDebug` (71 MB), `:app:assembleDev` (52 MB, `compileDevArtProfile` incluído) e `:benchmark:assembleBenchmark`: **BUILD SUCCESSFUL**.
+- Varredura de segredos: **limpa** (zero Client IDs/chaves/tokens no repositório).
+
+### Pendente de verificação em dispositivo real
+- Execução do `:benchmark:connectedBenchmarkAndroidTest` (StartupTimingMetric e FrameTimingMetric) e captura de `BaselineProfileGenerator` em aparelho físico.
+- Teste em aparelho real de links `open.spotify.com` via "Abrir por padrão" e `ACTION_SEND`, além de fluxo OAuth PKCE completo.
+- Assinatura `assembleRelease` com keystore permanente do proprietário (ver `docs/RELEASE_SIGNING.md`).
+
+---
+
 ## Versão 3.1.1 (`feat/lume-v3.1`, `versionCode = 5`)
 
 ### Concluído e verificado (compilação + lint + 17/17 testes JVM)

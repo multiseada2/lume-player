@@ -51,7 +51,8 @@ fun LumeSpectrum(
     heightOverride: Dp? = null,
     intensityOverride: Float? = null,
     accentOverride: Color? = null,
-    allowRealAudioCapture: Boolean = true
+    allowRealAudioCapture: Boolean = true,
+    isVisible: Boolean = true
 ) {
     val settings = LocalLumeSettings.current
     val colors = LocalLumeColors.current
@@ -63,8 +64,9 @@ fun LumeSpectrum(
     val height = heightOverride ?: settings.spectrumHeightDp.coerceIn(16, 48).dp
     val intensity = (intensityOverride ?: settings.spectrumIntensity).coerceIn(0.25f, 1.0f)
     val accent = accentOverride ?: colors.accent
+    val activePlayback = isPlaying && isVisible
 
-    if (allowRealAudioCapture && isPlaying && !reducedMotion) {
+    if (allowRealAudioCapture && activePlayback && !reducedMotion) {
         DisposableEffect(Unit) {
             AudioSpectrumEngine.registerUiConsumer()
             onDispose { AudioSpectrumEngine.unregisterUiConsumer() }
@@ -73,8 +75,9 @@ fun LumeSpectrum(
 
     val signalSourceState = AudioSpectrumEngine.signalSource.collectAsStateWithLifecycle()
     val realBandsState = AudioSpectrumEngine.bands.collectAsStateWithLifecycle()
+    val waveformPath = remember { Path() }
 
-    val phaseState: State<Float> = if (reducedMotion || !isPlaying) {
+    val phaseState: State<Float> = if (reducedMotion || !activePlayback) {
         remember { mutableFloatStateOf(0.5f) }
     } else {
         val transition = rememberInfiniteTransition(label = "lumeSpectrumPhase")
@@ -99,12 +102,12 @@ fun LumeSpectrum(
         val minH = (maxH * 0.14f).coerceAtLeast(2.dp.toPx())
         val phase = phaseState.value
         val useReal = allowRealAudioCapture &&
-            isPlaying &&
+            activePlayback &&
             signalSourceState.value == SpectrumSignalSource.REAL_LOCAL_VISUALIZER
         val realBands = realBandsState.value
 
         fun bandLevel(index: Int): Float {
-            if (!isPlaying) return 0.14f
+            if (!activePlayback) return 0.14f
             if (useReal && index < realBands.size) {
                 return (0.14f + realBands[index] * intensity).coerceIn(0.14f, 1f)
             }
@@ -126,7 +129,7 @@ fun LumeSpectrum(
                     val h = (minH + (maxH - minH) * lvl).coerceIn(minH, maxH)
                     val x = i * (barWidth + spacing)
                     val y = (maxH - h) / 2f
-                    val alpha = if (isPlaying) (0.30f + 0.70f * lvl) else 0.24f
+                    val alpha = if (activePlayback) (0.30f + 0.70f * lvl) else 0.24f
                     drawRoundRect(
                         color = accent.copy(alpha = alpha),
                         topLeft = Offset(x, y),
@@ -137,7 +140,7 @@ fun LumeSpectrum(
             }
 
             SpectrumStyle.WAVEFORM -> {
-                val path = Path()
+                waveformPath.rewind()
                 val stepX = size.width / (count - 1).coerceAtLeast(1)
                 val midY = maxH / 2f
                 for (i in 0 until count) {
@@ -147,16 +150,16 @@ fun LumeSpectrum(
                     val x = i * stepX
                     val y = midY + amp
                     if (i == 0) {
-                        path.moveTo(x, y)
+                        waveformPath.moveTo(x, y)
                     } else {
                         val prevX = (i - 1) * stepX
                         val cx = (prevX + x) / 2f
-                        path.quadraticTo(cx, midY + amp * 0.6f, x, y)
+                        waveformPath.quadraticTo(cx, midY + amp * 0.6f, x, y)
                     }
                 }
                 drawPath(
-                    path = path,
-                    color = accent.copy(alpha = if (isPlaying) 0.88f else 0.32f),
+                    path = waveformPath,
+                    color = accent.copy(alpha = if (activePlayback) 0.88f else 0.32f),
                     style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
@@ -170,7 +173,7 @@ fun LumeSpectrum(
                     val radius = baseRadius + baseRadius * 1.15f * lvl
                     val offsetY = (maxH * 0.32f) * (lvl - 0.4f) * (if (i % 2 == 0) -1f else 1f)
                     drawCircle(
-                        color = accent.copy(alpha = if (isPlaying) (0.30f + 0.70f * lvl) else 0.26f),
+                        color = accent.copy(alpha = if (activePlayback) (0.30f + 0.70f * lvl) else 0.26f),
                         radius = radius,
                         center = Offset(x, (maxH / 2f) + offsetY)
                     )

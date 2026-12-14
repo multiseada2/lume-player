@@ -30,65 +30,81 @@ import java.util.concurrent.TimeUnit
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
-    val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    val okHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
 
-    val imageLoader: ImageLoader = ImageLoader.Builder(appContext)
-        .components {
-            add(OkHttpNetworkFetcherFactory(callFactory = { okHttpClient }))
-        }
-        .memoryCache {
-            MemoryCache.Builder()
-                .maxSizePercent(appContext, 0.20)
-                .build()
-        }
-        .diskCache {
-            DiskCache.Builder()
-                .directory(File(appContext.cacheDir, "coil_art_cache").toOkioPath())
-                .maxSizeBytes(64L * 1024L * 1024L)
-                .build()
-        }
-        .build()
+    val imageLoader: ImageLoader by lazy {
+        ImageLoader.Builder(appContext)
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { okHttpClient }))
+            }
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(appContext, 0.20)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(File(appContext.cacheDir, "coil_art_cache").toOkioPath())
+                    .maxSizeBytes(64L * 1024L * 1024L)
+                    .build()
+            }
+            .build()
+    }
 
-    val preferencesRepository: LumePreferencesRepository = LumePreferencesRepository(appContext)
-    val secureTokenStore: SecureTokenStore = SecureTokenStore(appContext)
-    val database: LumeDatabase = LumeDatabase.create(appContext)
-    val scanner: MediaStoreMusicScanner = MediaStoreMusicScanner(appContext)
-    val musicRepository: MusicRepository = MusicRepository(
-        context = appContext,
-        scanner = scanner,
-        dao = database.lumeDao(),
-        preferencesRepository = preferencesRepository
-    )
-    val playbackController: PlaybackController = PlaybackController(
-        context = appContext,
-        musicRepository = musicRepository,
-        preferencesRepository = preferencesRepository
-    )
-    val paletteExtractor: ArtworkPaletteExtractor = ArtworkPaletteExtractor(appContext, imageLoader)
-    val enrichmentClient: MetadataEnrichmentClient = MetadataEnrichmentClient(appContext, okHttpClient)
-    val audioTagWriter: AudioTagWriter = AudioTagWriter(appContext)
-    val artworkSearchClient: ArtworkSearchClient = ArtworkSearchClient(appContext, okHttpClient, secureTokenStore)
-    val storageManager: StorageManagerHelper = StorageManagerHelper(appContext, imageLoader)
-    val backupManager: LumeBackupManager = LumeBackupManager(appContext, database.lumeDao(), preferencesRepository)
+    val preferencesRepository: LumePreferencesRepository by lazy { LumePreferencesRepository(appContext) }
+    val secureTokenStore: SecureTokenStore by lazy { SecureTokenStore(appContext) }
+    val database: LumeDatabase by lazy { LumeDatabase.create(appContext) }
+    val scanner: MediaStoreMusicScanner by lazy { MediaStoreMusicScanner(appContext) }
+    val musicRepository: MusicRepository by lazy {
+        MusicRepository(
+            context = appContext,
+            scanner = scanner,
+            dao = database.lumeDao(),
+            preferencesRepository = preferencesRepository
+        )
+    }
+    val playbackController: PlaybackController by lazy {
+        PlaybackController(
+            context = appContext,
+            musicRepository = musicRepository,
+            preferencesRepository = preferencesRepository
+        )
+    }
+    val paletteExtractor: ArtworkPaletteExtractor by lazy { ArtworkPaletteExtractor(appContext, imageLoader) }
+    val enrichmentClient: MetadataEnrichmentClient by lazy { MetadataEnrichmentClient(appContext, okHttpClient) }
+    val audioTagWriter: AudioTagWriter by lazy { AudioTagWriter(appContext) }
+    val artworkSearchClient: ArtworkSearchClient by lazy { ArtworkSearchClient(appContext, okHttpClient, secureTokenStore) }
+    val storageManager: StorageManagerHelper by lazy { StorageManagerHelper(appContext, imageLoader) }
+    val backupManager: LumeBackupManager by lazy { LumeBackupManager(appContext, database.lumeDao(), preferencesRepository) }
 
-    private val spotifyImpl: OfficialSpotifyController = OfficialSpotifyController(appContext, secureTokenStore, okHttpClient)
-    val spotifyController: SpotifyController = spotifyImpl
-    val youtubeMusicProvider: YouTubeMusicProvider = YouTubeMusicProvider(
-        context = appContext,
-        httpClient = okHttpClient,
-        dao = database.lumeDao(),
-        tokenStore = secureTokenStore,
-        preferencesRepository = preferencesRepository
-    )
-    val localMusicProvider: LocalMusicProvider = LocalMusicProvider(musicRepository)
+    val spotifyController: OfficialSpotifyController by lazy {
+        OfficialSpotifyController(appContext, secureTokenStore, okHttpClient)
+    }
+    val spotifyPreviewClient: com.joao.lume.spotify.SpotifyPreviewClient by lazy {
+        com.joao.lume.spotify.SpotifyPreviewClient(okHttpClient)
+    }
+    val youtubeMusicProvider: YouTubeMusicProvider by lazy {
+        YouTubeMusicProvider(
+            context = appContext,
+            httpClient = okHttpClient,
+            dao = database.lumeDao(),
+            tokenStore = secureTokenStore,
+            preferencesRepository = preferencesRepository
+        )
+    }
+    val localMusicProvider: LocalMusicProvider by lazy { LocalMusicProvider(musicRepository) }
 
-    val musicHub: MultiSourceMusicHub = MultiSourceMusicHub(
-        localProvider = localMusicProvider,
-        spotifyProvider = spotifyImpl,
-        youtubeMusicProvider = youtubeMusicProvider
-    )
+    val musicHub: MultiSourceMusicHub by lazy {
+        MultiSourceMusicHub(
+            localProvider = localMusicProvider,
+            spotifyProvider = spotifyController,
+            youtubeMusicProvider = youtubeMusicProvider
+        )
+    }
 }

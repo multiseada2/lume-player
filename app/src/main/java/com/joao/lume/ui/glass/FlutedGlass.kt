@@ -58,6 +58,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import androidx.compose.ui.draw.drawWithCache
+import com.joao.lume.data.settings.GlassQuality
+import com.joao.lume.ui.theme.LocalGlassQuality
 import com.joao.lume.ui.theme.LocalReducedMotion
 import kotlin.math.PI
 import kotlin.math.sin
@@ -115,25 +118,44 @@ fun FlutedGlassArtworkHero(
     modifier: Modifier = Modifier,
     topOverlay: (@Composable BoxScope.() -> Unit)? = null
 ) {
+    val glassQuality = LocalGlassQuality.current
+    val flutedShader = remember(glassQuality) {
+        if (glassQuality == GlassQuality.FULL && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            RuntimeShader(FLUTED_GLASS_AGSL)
+        } else {
+            null
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .background(ObsidianColors.ContainerSurface)
     ) {
-        // Underlying artwork (blurred + AGSL fluted refraction on API 33+)
-        val flutedModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Modifier
-                .fillMaxSize()
-                .blur(radius = 8.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                .graphicsLayer {
-                    val shader = RuntimeShader(FLUTED_GLASS_AGSL)
-                    shader.setFloatUniform("resolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
-                    renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
-                }
-        } else {
-            Modifier
-                .fillMaxSize()
-                .blur(radius = 10.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+        // Underlying artwork (blurred + AGSL fluted refraction on API 33+ FULL; lighter on BALANCED; clean on LITE)
+        val flutedModifier = when {
+            flutedShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                Modifier
+                    .fillMaxSize()
+                    .blur(radius = 8.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                    .graphicsLayer {
+                        flutedShader.setFloatUniform(
+                            "resolution",
+                            size.width.coerceAtLeast(1f),
+                            size.height.coerceAtLeast(1f)
+                        )
+                        renderEffect = RenderEffect.createRuntimeShaderEffect(flutedShader, "content")
+                            .asComposeRenderEffect()
+                    }
+            }
+            glassQuality == GlassQuality.BALANCED -> {
+                Modifier
+                    .fillMaxSize()
+                    .blur(radius = 8.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            }
+            else -> {
+                Modifier.fillMaxSize()
+            }
         }
 
         if (artworkModel != null) {
@@ -157,26 +179,36 @@ fun FlutedGlassArtworkHero(
             )
         }
 
-        // Repeating vertical fluted-glass optical ribs overlay (exact 18px cadence feel)
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val ribWidthPx = 18.dp.toPx()
-            var x = 0f
-            while (x < size.width) {
-                val ribBrush = Brush.horizontalGradient(
-                    0.0f to Color.White.copy(alpha = 0.09f),
-                    0.33f to Color.Black.copy(alpha = 0.38f),
-                    0.66f to Color.White.copy(alpha = 0.05f),
-                    1.0f to Color.Black.copy(alpha = 0.50f),
-                    startX = x,
-                    endX = x + ribWidthPx
-                )
-                drawRect(
-                    brush = ribBrush,
-                    topLeft = Offset(x, 0f),
-                    size = Size(ribWidthPx, size.height)
-                )
-                x += ribWidthPx
-            }
+        // Repeating vertical fluted-glass optical ribs overlay (cached once per layout size)
+        if (glassQuality != GlassQuality.LITE) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val ribWidthPx = 18.dp.toPx().coerceAtLeast(1f)
+                        val ribCount = ((size.width / ribWidthPx).toInt() + 1).coerceAtMost(64)
+                        val ribBrushes = List(ribCount) { idx ->
+                            val x = idx * ribWidthPx
+                            x to Brush.horizontalGradient(
+                                0.0f to Color.White.copy(alpha = 0.09f),
+                                0.33f to Color.Black.copy(alpha = 0.38f),
+                                0.66f to Color.White.copy(alpha = 0.05f),
+                                1.0f to Color.Black.copy(alpha = 0.50f),
+                                startX = x,
+                                endX = x + ribWidthPx
+                            )
+                        }
+                        onDrawBehind {
+                            ribBrushes.forEach { (x, brush) ->
+                                drawRect(
+                                    brush = brush,
+                                    topLeft = Offset(x, 0f),
+                                    size = Size(ribWidthPx, size.height)
+                                )
+                            }
+                        }
+                    }
+            )
         }
 
         // Seamless bottom fade gradient into #0B0B0D

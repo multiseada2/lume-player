@@ -163,6 +163,11 @@ class LumeViewModel(
     private val _isLoadingSpotifyLibrary = MutableStateFlow(false)
     val isLoadingSpotifyLibrary: StateFlow<Boolean> = _isLoadingSpotifyLibrary.asStateFlow()
 
+    private val _spotifyPreviewState = MutableStateFlow<com.joao.lume.spotify.SpotifyPreviewState>(
+        com.joao.lume.spotify.SpotifyPreviewState.Idle
+    )
+    val spotifyPreviewState: StateFlow<com.joao.lume.spotify.SpotifyPreviewState> = _spotifyPreviewState.asStateFlow()
+
     private val _storageUsage = MutableStateFlow(StorageUsageSnapshot())
     val storageUsage: StateFlow<StorageUsageSnapshot> = _storageUsage.asStateFlow()
 
@@ -1331,6 +1336,104 @@ class LumeViewModel(
 
     fun openSpotifySearch(query: String) {
         spotifyController.openSpotifySearch(query)
+    }
+
+    fun openHelp() {
+        _navState.update { it.copy(isHelpOpen = true) }
+    }
+
+    fun closeHelp() {
+        _navState.update { it.copy(isHelpOpen = false) }
+    }
+
+    fun saveTutorialVideoUrl(url: String) {
+        updateSettings { it.copy(tutorialVideoUrl = url.trim()) }
+    }
+
+    fun closeSpotifyPreview() {
+        _navState.update { it.copy(isSpotifyPreviewOpen = false) }
+    }
+
+    fun openSpotifyLink(rawInput: String) {
+        val trimmed = rawInput.trim()
+        _navState.update { it.copy(isSpotifyPreviewOpen = true) }
+
+        when (val parsed = com.joao.lume.spotify.SpotifyLinkParser.parse(trimmed)) {
+            is com.joao.lume.spotify.SpotifyLinkParseResult.Invalid -> {
+                _spotifyPreviewState.value = com.joao.lume.spotify.SpotifyPreviewState.Error(
+                    rawInput = trimmed,
+                    message = parsed.reason,
+                    fallbackUrl = null
+                )
+            }
+            is com.joao.lume.spotify.SpotifyLinkParseResult.ShortLink -> {
+                _spotifyPreviewState.value = com.joao.lume.spotify.SpotifyPreviewState.ShortLinkNotice(parsed.url)
+            }
+            is com.joao.lume.spotify.SpotifyLinkParseResult.Valid -> {
+                _spotifyPreviewState.value = com.joao.lume.spotify.SpotifyPreviewState.Loading(parsed.link.canonicalUrl)
+                viewModelScope.launch {
+                    val token = if (spotifyStatus.value.isOAuthAuthenticated) {
+                        spotifyController.refreshAccessTokenIfNeeded()
+                        tokenStore.getSecret(SecureTokenStore.KEY_SPOTIFY_ACCESS_TOKEN)
+                            .takeIf { it.isNotBlank() }
+                    } else {
+                        null
+                    }
+                    val result = container.spotifyPreviewClient.fetchPreview(parsed.link, token)
+                    _spotifyPreviewState.value = result.fold(
+                        onSuccess = { data -> com.joao.lume.spotify.SpotifyPreviewState.Ready(data) },
+                        onFailure = { err ->
+                            com.joao.lume.spotify.SpotifyPreviewState.Error(
+                                rawInput = trimmed,
+                                message = err.message ?: "Não foi possível carregar metadados deste link.",
+                                fallbackUrl = parsed.link.canonicalUrl
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadMoreSpotifyPreviewTracks() {
+        val current = _spotifyPreviewState.value as? com.joao.lume.spotify.SpotifyPreviewState.Ready ?: return
+        if (current.isLoadingMore || !current.data.hasMore) return
+        _spotifyPreviewState.value = current.copy(isLoadingMore = true, loadMoreError = null)
+        viewModelScope.launch {
+            spotifyController.refreshAccessTokenIfNeeded()
+            val token = tokenStore.getSecret(SecureTokenStore.KEY_SPOTIFY_ACCESS_TOKEN)
+                .takeIf { it.isNotBlank() }
+            val result = container.spotifyPreviewClient.fetchMoreTracks(current.data, token)
+            _spotifyPreviewState.value = result.fold(
+                onSuccess = { updated -> com.joao.lume.spotify.SpotifyPreviewState.Ready(updated) },
+                onFailure = { err ->
+                    current.copy(
+                        isLoadingMore = false,
+                        loadMoreError = err.message ?: "Falha ao carregar mais faixas."
+                    )
+                }
+            )
+        }
+    }
+
+    fun findLocalTrackMatch(title: String, artist: String): Track? {
+        val normTitle = normalizeMatchText(title)
+        if (normTitle.isBlank()) return null
+        val normArtist = normalizeMatchText(artist)
+        val tracks = allTracks.value
+        return tracks.firstOrNull { track ->
+            val tTitle = normalizeMatchText(track.displayTitle)
+            val tArtist = normalizeMatchText(track.displayArtist)
+            tTitle == normTitle && (normArtist.isBlank() || tArtist.contains(normArtist) || normArtist.contains(tArtist))
+        }
+    }
+
+    private fun normalizeMatchText(raw: String): String {
+        return raw.lowercase()
+            .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
+            .replace(Regex("""[^a-z0-9\s]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
     }
 
     fun showToast(message: String) {

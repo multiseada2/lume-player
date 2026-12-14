@@ -74,11 +74,20 @@ enum class ExternalOpenBehavior(val label: String) {
 }
 
 @Serializable
+enum class GlassQuality(val label: String, val description: String) {
+    AUTO("Automático (Recomendado)", "Adapta blur e efeitos à capacidade do aparelho"),
+    FULL("Completo (Liquid Glass)", "Blur dinâmico + shader especular nas superfícies flutuantes"),
+    BALANCED("Equilibrado", "Blur suave sem shader AGSL para maior estabilidade de FPS"),
+    LITE("Leve (Máximo desempenho)", "Superfícies translúcidas sólidas sem blur em tempo real")
+}
+
+@Serializable
 data class LumeSettings(
     // 1. Aparência e personalização
     val themeMode: ThemeMode = ThemeMode.DARK,
     val accentPreset: AccentPreset = AccentPreset.AMBER,
     val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.FLOATING_GLASS,
+    val glassQuality: GlassQuality = GlassQuality.AUTO,
     val animationsEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val glassOpacity: Float = 0.72f,
@@ -124,6 +133,8 @@ data class LumeSettings(
 
     // 5. Serviços e integrações
     val youtubeOpenBehavior: ExternalOpenBehavior = ExternalOpenBehavior.APP_FIRST,
+    val tutorialVideoUrl: String = "",
+    val hasSeenOnboarding: Boolean = false,
 
     // 6. Privacidade e segurança
     val savePlaybackHistory: Boolean = true,

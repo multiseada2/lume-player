@@ -158,12 +158,34 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false) == true) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false)) {
             viewModel.openNowPlaying()
         }
-        val dataUri = intent?.data
-        if (dataUri != null && dataUri.scheme == "lume" && dataUri.host == "spotify-callback") {
-            viewModel.handleSpotifyOAuthCallback(dataUri.toString())
+        val dataUri = intent.data
+        if (dataUri != null) {
+            if (dataUri.scheme == "lume" && dataUri.host == "spotify-callback") {
+                viewModel.handleSpotifyOAuthCallback(dataUri.toString())
+                return
+            }
+            val rawUri = dataUri.toString()
+            if (com.joao.lume.spotify.SpotifyLinkParser.containsSpotifyLink(rawUri)) {
+                viewModel.openSpotifyLink(rawUri)
+                return
+            }
+        }
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            if (sharedText.isNotBlank()) {
+                when {
+                    com.joao.lume.spotify.SpotifyLinkParser.containsSpotifyLink(sharedText) -> {
+                        viewModel.openSpotifyLink(sharedText)
+                    }
+                    com.joao.lume.data.youtube.YouTubeLinkParser.parse(sharedText).kind != com.joao.lume.data.youtube.YouTubeLinkKind.INVALID -> {
+                        viewModel.saveYouTubeMusicLink(sharedText, linkedLocalTrackId = null)
+                    }
+                }
+            }
         }
     }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/lume_crystal"
+    android:insetLeft="24%"
+    android:insetRight="18%"
+    android:insetTop="21%"
+    android:insetBottom="21%" />

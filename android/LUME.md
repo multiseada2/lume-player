@@ -1,0 +1,26 @@
+# Lume para Android · 4.0.0-square03
+
+Modificado em 15 de dezembro de 2026 a partir do Square 2.13.1 de Lelonio, commit 1c58579b0879006b020d82d74a65dea98718920e. O README original descreve o upstream. A edição Lume conserva as licenças e atribuições do projeto e de seus componentes. Consulte LICENSE e README.md.
+
+Este projeto experimental usa o pacote com.joao.lume.square para testar sem substituir o Lume instalado. Os dados das duas instalações ficam separados. A edição não consulta o instalador de atualizações do Square. Não foi publicada.
+
+A revisão 85 atualiza a 83 e a 84 com a mesma assinatura de teste. O perfil Desempenho mantém a película e os reflexos, sem desfoque de tela inteira ao abrir painéis. Equilibrado e Qualidade reutilizam os efeitos em até seis e dezesseis níveis. A animação e o escurecimento acompanham o progresso contínuo do gesto. A economia de bateria libera a preferência da janela pela maior frequência até 120 Hz.
+
+Para comparar versões, abra a mesma faixa, pause no mesmo ponto e alterne quatro vezes entre Efeitos e Capa. Registre a distribuição com adb shell dumpsys gfxinfo com.joao.lume.square depois de zerar os contadores. Repita com o mesmo perfil. O emulador com renderização por software apresenta atrasos e não valida a taxa de quadros em aparelhos reais.
+
+## Alterações
+
+- Identidade Lume na abertura, ícone, título, notificações e controles. Tema inicial escuro, âmbar e cores extraídas da capa.
+- Spectrum com 24 bandas a partir do PCM nos caminhos de áudio do próprio player. A análise para quando o player fecha ou o app sai de primeiro plano.
+- Modo automático de capas que prefere Canvas no Spotify e permite usar a capa animada do Apple Music se o catálogo tiver uma correspondência. A seleção manual continua em Configurações. Pode aparecer apenas a imagem estática.
+- Busca no Letras pelo navegador a partir das opções de letra. As fontes internas existentes dependem do serviço e da faixa.
+- Perfil de desempenho inicial para dispositivos de pouca memória ou com heap de até 192 MB. Resolução de captura reduzida durante a transição na camada adaptativa. O Android escolhe a taxa efetiva.
+- Correção do fechamento após falha de abertura na fonte de áudio e testes de recuperação.
+
+## Revisão 85
+
+Controles de reprodução com centro claro tingido pela capa, título em destaque e mini player de alto contraste. Na troca de painel, o tamanho do palco muda uma vez e o conteúdo faz a transição. No modo leve o player dispensa a gravação das camadas de fundo que o vidro não utiliza.
+
+## Build
+
+Veja docs/DEVELOPMENT.md e app/build.gradle.kts. O build local usou JDK 17, SDK 37, NDK 28.2.13676358, CMake 3.22.1, Rust para aarch64-linux-android e cargo-ndk. Execute gradlew.bat :app:assembleDev :app:testDevUnitTest. A saída dev é de teste para arm64-v8a. A verificação :app:lintDev ainda falha. O uso de motores não oficiais pode sofrer interrupções ou restrições de conta.

@@ -1,116 +1,41 @@
 <div align="center">
+<img src="android/app/src/main/res/drawable-nodpi/lume_crystal.png" width="112" alt="Lume">
 
-# ✨ Lume Player
+# Lume Player
 
-**Um player de música Android que trata a sua biblioteca local com o capricho de um streaming.**
+Player de música para Android com cores da capa, Spectrum, letras, fila e efeitos de áudio.
 
-Fundo dinâmico que respira com a capa do álbum, pílula flutuante de vidro,
-Live Updates na Now Bar e capas completadas automaticamente.
+**[Baixar o APK para ARM64](https://github.com/multiseada2/lume-player/releases/download/v4.0.0-square03/Lume-4.0.0-square03-arm64.apk)** · [Notas da versão](https://github.com/multiseada2/lume-player/releases/tag/v4.0.0-square03) · [Código Android](android/)
 
-![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
-![Media3](https://img.shields.io/badge/Media3-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Versão](https://img.shields.io/badge/vers%C3%A3o-0.1.0-blue?style=for-the-badge)
-![Status](https://img.shields.io/badge/status-em%20desenvolvimento-orange?style=for-the-badge)
-
+Android 8+ · 4.0.0-square03 · Versão de teste
 </div>
 
----
+## Dentro do Lume
 
-## 🎧 O que é o Lume
+<p align="center">
+<img width="24%" src="docs/lume/square03-inicio.png" alt="Início com mini player">
+<img width="24%" src="docs/lume/square03-player.png" alt="Gostava Tanto de Você com Spectrum e paleta da capa">
+<img width="24%" src="docs/lume/square03-fila.png" alt="Fila de reprodução">
+<img width="24%" src="docs/lume/square03-efeitos.png" alt="Velocidade, tom, reverb e temporizador">
+</p>
 
-O Lume é um player de música **nativo** para Android, construído em Kotlin e
-Jetpack Compose, pensado para quem ainda guarda a própria biblioteca no aparelho
-e quer uma experiência no nível dos grandes streamings — sem depender deles.
+O player acompanha as cores do álbum. Toque na faixa do mini player para abrir a capa ou use a barra inferior para acompanhar a letra, organizar a fila e ajustar os efeitos. As capturas acima são da edição Android em execução.
 
-A interface segue uma regra simples: **vidro só no que flutua**. A navegação e o
-mini-player vivem numa pílula de vidro líquido sobre o conteúdo, enquanto a tela
-"Tocando agora" muda de cor conforme a capa da música, sobre um fundo preto
-AMOLED de verdade.
+### Desempenho e vidro
 
-## 🚀 Funcionalidades
+Em celulares básicos, escolha **Desempenho** nas configurações de vidro. Esse perfil usa transparência e reflexos sem capturar a tela atrás dos controles do player. **Equilibrado** e **Qualidade** mantêm o desfoque nos aparelhos compatíveis. O Lume solicita até 120 Hz quando o sistema permite. A taxa real depende do aparelho.
 
-- 📚 **Biblioteca offline completa** — músicas, álbuns, artistas e busca direto
-  do MediaStore, com permissão guiada e linguagem simples
-- 🎨 **Fundo dinâmico pela capa** — paleta extraída da arte do álbum com
-  degradê animado na tela "Tocando agora"
-- 🫧 **Pílula flutuante de vidro** — navegação e mini-player em liquid glass
-  (Haze + AGSL), com refração e brilho de borda, só nos elementos flutuantes
-- ▶️ **Reprodução local com Media3** — MediaSession completa, fila, controles
-  do sistema e do fone
-- 🔔 **Live Updates (Android 16)** — notificação promovida com progresso,
-  pronta para a Now Bar dos Galaxy, com fallback para notificação de mídia comum
-- 🖼️ **Completar capas automaticamente** — busca capa, artista e álbum no
-  MusicBrainz + Cover Art Archive (com reserva no iTunes), sempre com prévia
-  antes de aplicar e cache local em Room
-- 🟢 **Arquitetura pronta para o Spotify** — módulo atrás de interface, tela de
-  conexão pronta para o App Remote SDK (requer Premium e client ID próprio)
+### Instalação e compatibilidade
 
-## 🛠️ Stack
+O APK de teste atualiza o pacote `com.joao.lume.square` com a mesma assinatura. Ele pode conviver com a edição original. O YouTube Music foi testado sem login. A disponibilidade de letras, capas animadas, Spectrum e efeitos varia conforme a faixa e a fonte. O fluxo do Spotify com conta Premium ainda precisa de validação. Integrações não oficiais podem sofrer interrupções ou restrições de conta.
 
-| Camada | Tecnologia |
-| --- | --- |
-| Linguagem | Kotlin |
-| UI | Jetpack Compose + Material 3 |
-| Reprodução | Media3 (ExoPlayer + MediaSession) |
-| Vidro | Haze (blur) + AGSL RuntimeShader |
-| Cor dinâmica | AndroidX Palette |
-| Banco local | Room |
-| Metadados | MusicBrainz, Cover Art Archive, iTunes Search |
-| Mínimo / alvo | Android 10 (API 29) / API 36 |
+### Desenvolvimento
 
-## 🏗️ Arquitetura
+Abra **[android/](android/)** no Android Studio para compilar a edição atual. A pasta app na raiz conserva o projeto original. Consulte [LUME.md](android/LUME.md) para os pré-requisitos e [as notas desta versão](docs/lume/RELEASE.md) para os resultados dos testes.
 
-```
-app/src/main/java/com/joao/lume/
-├── data/          # MediaStore, Room, enriquecimento de metadados
-├── domain/        # modelos da biblioteca
-├── playback/      # serviço Media3, Live Updates, controlador
-├── spotify/       # interface do Spotify (App Remote na próxima etapa)
-├── ui/            # telas Compose, tema, vidro, componentes
-└── future/        # contratos da etapa 2 (letras, widget, equalizador)
+```powershell
+Set-Location android
+.\gradlew.bat :app:assembleDev :app:testDevUnitTest
 ```
 
-## 📦 Como compilar
-
-Requer JDK 17 e Android SDK (platform 36 + build-tools 36).
-
-```bash
-git clone https://github.com/multiseada2/lume-player.git
-cd lume-player
-./gradlew assembleDebug
-```
-
-O APK sai em `app/build/outputs/apk/debug/`.
-
-> Para a integração com o Spotify, crie um app em
-> [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard),
-> copie o Client ID para `local.properties` (`spotify.client.id=...`, veja
-> `local.properties.example`) e gere um novo build. A reprodução pelo Spotify
-> exige conta Premium e o app oficial instalado.
-
-Notas detalhadas de build estão em [`docs/build-notes.md`](docs/build-notes.md)
-e o andamento do projeto em [`PROGRESS.md`](PROGRESS.md).
-
-## 🗺️ Roadmap
-
-- [x] Biblioteca offline + reprodução local
-- [x] Fundo dinâmico, pílula de vidro e mini-player
-- [x] Live Updates / Now Bar
-- [x] Completar capas e metadados com prévia
-- [ ] Spotify de verdade (App Remote + Web API)
-- [ ] Letras sincronizadas (LRCLIB)
-- [ ] Widget (Glance)
-- [ ] Equalizador, crossfade e temporizador de sono
-- [ ] Editor manual de metadados e capas
-
-## 📄 Licença
-
-Projeto pessoal em desenvolvimento. Todos os direitos reservados por enquanto.
-
-<div align="center">
-
-Feito com Kotlin, Compose e um monte de skills de design. 🎶
-
-</div>
+A edição atual é uma adaptação do [Square 2.13.1](https://github.com/Lelonio/Square/tree/v2.13.1) de Lelonio. Consulte a [licença GPL v3](android/LICENSE) e os [créditos dos componentes](android/README.md).

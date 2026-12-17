@@ -78,6 +78,26 @@ object YouTubePlayerFactory {
             .build()
 
         return buildPlayer(true, mainSlot).let { exo ->
+                // Only the main timeline preloads. The overlap player must never fetch a second tail.
+                val memory = host.context.getSystemService(android.app.ActivityManager::class.java)
+                val power = host.context.getSystemService(android.os.PowerManager::class.java)
+                val network = host.context.getSystemService(android.net.ConnectivityManager::class.java)
+                fun updatePreload() {
+                    val saver = power?.isPowerSaveMode == true ||
+                        network?.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+                    val us = dev.lelonio.square.playback.PlaybackPolicy.preloadUs(
+                        local = false,
+                        limited = memory?.isLowRamDevice == true || (memory?.memoryClass ?: 256) <= 192 ||
+                            network?.isActiveNetworkMetered == true,
+                        saver = saver,
+                    )
+                    val config = if (us == 0L) ExoPlayer.PreloadConfiguration.DEFAULT
+                        else ExoPlayer.PreloadConfiguration(us)
+                    if (exo.preloadConfiguration.targetPreloadDurationUs != config.targetPreloadDurationUs) {
+                        exo.setPreloadConfiguration(config)
+                    }
+                }
+                updatePreload()
                 exo.addAnalyticsListener(Diagnostics)
                 // A song YouTube plays only to an account, with none signed in:
                 // said, and passed over, rather than left at --:-- with no word
@@ -120,13 +140,7 @@ object YouTubePlayerFactory {
                             ?.let(YouTubeBackend::videoIdOfUri)
                             ?.takeIf(SongCounterparts::wanted)
                             ?.let { video -> SongCounterparts.known(video)?.let { retitle(exo, video, it) } }
-                        // The next one asked for now, while this one plays.
-                        val next = exo.nextMediaItemIndex
-                        if (next >= 0) {
-                            exo.getMediaItemAt(next).mediaId
-                                .takeIf { it.startsWith(YouTubeBackend.URI_SCHEME) }
-                                ?.let(YouTubeStreams::prefetch)
-                        }
+                        updatePreload()
                     }
                 })
                 val fades = YouTubeFadeController(exo, crossfadeStore, mixer, mainSlot, tailSlot) {
@@ -136,7 +150,7 @@ object YouTubePlayerFactory {
                     ?.preferences
                 // Each song found for a video in the queue renames its entry, so
                 // the player shows what it plays; see SongCounterparts.
-                CoroutineScope(SupervisorJob() + android.os.Handler(host.looper).asCoroutineDispatcher()).launch {
+                val titles = CoroutineScope(SupervisorJob() + android.os.Handler(host.looper).asCoroutineDispatcher()).launch {
                     SongCounterparts.resolved.collect { (video, song) ->
                         if (SongCounterparts.wanted(video)) retitle(exo, video, song)
                     }
@@ -146,7 +160,7 @@ object YouTubePlayerFactory {
                 // Every change of song the listener asks for goes through the
                 // fade; see SkipFadePlayer.
                 mixer.skipFadeMs = { preferences?.skipFadeMs() ?: 0 }
-                SkipFadePlayer(exo, fades) { preferences?.skipFadeMs() ?: 0 }
+                SkipFadePlayer(exo, fades, titles) { preferences?.skipFadeMs() ?: 0 }
             }
     }
 
@@ -598,24 +612,6 @@ object YouTubeStreams {
             ?: (songId to song)
         watched[songId] = now to chosen
         chosen
-    }
-
-    private val prefetcher = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-        Thread(r, "SquareYTPrefetch").apply { isDaemon = true }
-    }
-
-    /** Asks ahead for what [uri] will need, so the next item starts at once. */
-    fun prefetch(uri: String) {
-        val id = YouTubeBackend.videoIdOfUri(uri)
-        prefetcher.execute {
-            runCatching {
-                if (uri.startsWith(YouTubeBackend.TRACK_PREFIX) && YouTubeVideoMode.wantsVideo(uri)) {
-                    watchSource(id)
-                } else {
-                    info(id)
-                }
-            }
-        }
     }
 
     /** Drops what is kept about [videoId], so its addresses are asked for again. */

@@ -14,4 +14,7 @@ internal object LumePlayerStyle {
     val titleSize = 22.sp
     val titleTracking = (-.65).sp
     val titleCorner = 21.dp
+    val headerFilm = Color(0x990D0D12)
+    val headerInset = 14.dp
+    val headerPadding = 7.dp
 }

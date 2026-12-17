@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 class SkipFadePlayer(
     player: Player,
     private val fades: YouTubeFadeController,
+    private val titles: kotlinx.coroutines.Job,
     /** Zero while the listener has the setting off; see PreferencesStore. */
     private val fadeMs: () -> Int,
 ) : dev.lelonio.square.playback.PlayNextPlayer(player) {
@@ -16,6 +17,7 @@ class SkipFadePlayer(
     private fun changing(change: () -> Unit) = fades.changeWith(fadeMs(), change)
 
     override fun release() {
+        titles.cancel()
         fades.release()
         super.release()
         fades.releaseMixer()

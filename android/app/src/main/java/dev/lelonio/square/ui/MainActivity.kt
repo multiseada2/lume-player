@@ -431,8 +431,10 @@ class MainActivity : ComponentActivity() {
         // only skip it. The phone's own shelf plays on the files' own player.
         val local = dev.lelonio.square.data.LocalLibrary
         val tappedLocal = tracks.getOrNull(index)?.uri?.let(local::isLocal) == true
+        val source = (application as dev.lelonio.square.SquareApplication).preferences.backend.value
         val playable = reachable.filter {
-            local.isLocal(it.uri) == tappedLocal && (!local.isSpotifyLocal(it.uri) || it.localFile != null)
+            dev.lelonio.square.playback.PlaybackPolicy.accepts(source, it.uri) &&
+                local.isLocal(it.uri) == tappedLocal && (!local.isSpotifyLocal(it.uri) || it.localFile != null)
         }
         if (playable.isEmpty()) return
 
@@ -440,6 +442,7 @@ class MainActivity : ComponentActivity() {
         // it; falling back to the top rather than to whatever now sits at the
         // old index, which would be a different song entirely.
         val wanted = tracks.getOrNull(index)?.uri
+        if (!dev.lelonio.square.playback.PlaybackPolicy.accepts(source, wanted)) return
         val start = playable.indexOfFirst { it.uri == wanted }.coerceAtLeast(0)
 
         // Another device playing the account: the song goes there, as in
@@ -448,7 +451,9 @@ class MainActivity : ComponentActivity() {
         val remote = dev.lelonio.square.data.RemoteConnect.devices.value
             .firstOrNull { it.active && !it.isThisPhone }
         val streamable = playable.all { it.uri.startsWith("spotify:track:") || it.uri.startsWith("spotify:episode:") }
-        if (remote != null && dev.lelonio.square.data.RemoteConnect.elsewhereActive.value && streamable) {
+        if (remote != null && streamable && dev.lelonio.square.playback.PlaybackPolicy.remote(
+                source, dev.lelonio.square.data.RemoteConnect.elsewhereActive.value,
+            )) {
             val from = (start - REMOTE_BEFORE).coerceAtLeast(0)
             val window = playable.subList(from, minOf(playable.size, start + REMOTE_AFTER)).map { it.uri }
             val source = contextUri?.takeIf { asContext && it.startsWith("spotify:") }

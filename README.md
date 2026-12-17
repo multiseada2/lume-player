@@ -5,21 +5,22 @@
 
 Player de música para Android com cores da capa, Spectrum, letras, fila e efeitos de áudio.
 
-**[Baixar o APK para ARM64](https://github.com/multiseada2/lume-player/releases/download/v4.0.0-square03/Lume-4.0.0-square03-arm64.apk)** · [Notas da versão](https://github.com/multiseada2/lume-player/releases/tag/v4.0.0-square03) · [Código Android](android/)
+**[Baixar o APK para ARM64](https://github.com/multiseada2/lume-player/releases/download/v4.0.0-square04/Lume-4.0.0-square04-arm64.apk)** · [Notas da versão](https://github.com/multiseada2/lume-player/releases/tag/v4.0.0-square04) · [Código Android](android/)
 
-Android 8+ · 4.0.0-square03 · Versão de teste
+Android 8+ · 4.0.0-square04 · Versão oficial do projeto
 </div>
 
 ## Dentro do Lume
 
 <p align="center">
-<img width="24%" src="docs/lume/square03-inicio.png" alt="Início com mini player">
-<img width="24%" src="docs/lume/square03-player.png" alt="Gostava Tanto de Você com Spectrum e paleta da capa">
-<img width="24%" src="docs/lume/square03-fila.png" alt="Fila de reprodução">
-<img width="24%" src="docs/lume/square03-efeitos.png" alt="Velocidade, tom, reverb e temporizador">
+<img width="31%" src="docs/lume/square04-retorno.png" alt="YouTube Music com o mini player restaurado">
+<img width="31%" src="docs/lume/square04-tela.png" alt="Player com Spectrum e cores da capa">
+<img width="31%" src="docs/lume/square04-spotify.png" alt="Spotify sem a fila do YouTube Music">
 </p>
 
 O player acompanha as cores do álbum. Toque na faixa do mini player para abrir a capa ou use a barra inferior para acompanhar a letra, organizar a fila e ajustar os efeitos. As capturas acima são da edição Android em execução.
+
+Cada serviço guarda sua fila e posição. Quando você volta ao YouTube Music, pode retomar a faixa de onde parou. O Media3 também pode carregar o início da próxima música em memória, conforme os recursos disponíveis.
 
 ### Desempenho e vidro
 
@@ -27,7 +28,7 @@ Em celulares básicos, escolha **Desempenho** nas configurações de vidro. Esse
 
 ### Instalação e compatibilidade
 
-O APK de teste atualiza o pacote `com.joao.lume.square` com a mesma assinatura. Ele pode conviver com a edição original. O YouTube Music foi testado sem login. A disponibilidade de letras, capas animadas, Spectrum e efeitos varia conforme a faixa e a fonte. O fluxo do Spotify com conta Premium ainda precisa de validação. Integrações não oficiais podem sofrer interrupções ou restrições de conta.
+O APK distribuído pelo projeto usa a chave Android Debug da edição anterior e atualiza o pacote `com.joao.lume.square` com a mesma assinatura. Ele pode conviver com a edição original. O YouTube Music foi testado sem login. A disponibilidade de letras, capas animadas, Spectrum e efeitos varia conforme a faixa e a fonte. O fluxo do Spotify com conta Premium ainda precisa de validação. Integrações não oficiais podem sofrer interrupções ou restrições de conta.
 
 ### Desenvolvimento
 

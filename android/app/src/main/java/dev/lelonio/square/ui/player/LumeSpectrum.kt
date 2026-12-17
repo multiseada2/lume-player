@@ -25,9 +25,12 @@ internal fun LumeSpectrum(playing: Boolean, ink: Color) {
             onStopOrDispose { LumeBands.listen(false) }
         }
     }
+    if (!enabled) {
+        androidx.compose.foundation.layout.Spacer(Modifier.height(18.dp))
+        return
+    }
     val levels = LumeBands.levels.collectAsStateWithLifecycle()
     Canvas(Modifier.fillMaxWidth().height(18.dp)) {
-        if (!enabled) return@Canvas
         val bands = levels.value
         val step = size.width / bands.size
         val width = minOf(3.dp.toPx(), step * .55f)
@@ -35,7 +38,7 @@ internal fun LumeSpectrum(playing: Boolean, ink: Color) {
         for (i in bands.indices) {
             val strength = bands[i]
             val height = width + strength * (size.height - width)
-            drawRoundRect(ink.copy(alpha = .31f + .64f * strength),
+            drawRoundRect(ink.copy(alpha = .40f + .60f * strength),
                 Offset(step * (i + .5f) - width / 2, (size.height - height) / 2),
                 Size(width, height), radius)
         }

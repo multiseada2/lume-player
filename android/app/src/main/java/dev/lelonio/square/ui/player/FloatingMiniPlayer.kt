@@ -371,9 +371,9 @@ fun FloatingMiniPlayer(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp)
+                .padding(horizontal = 24.dp)
                 .height(2.dp),
-            color = MaterialTheme.colorScheme.primary,
+            color = LumePlayerStyle.actionFill(MaterialTheme.colorScheme.primary),
             trackColor = contentColor.copy(alpha = 0.18f),
             drawStopIndicator = {},
         )

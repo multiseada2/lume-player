@@ -547,7 +547,7 @@ class MediaBrowseTree(
         return tracks
     }
 
-    private fun searchNode(query: String) = "$SEARCH_PREFIX$query"
+    private fun searchNode(query: String) = "$SEARCH_PREFIX${app.preferences.backend.value.name}/$query"
 
     // --- Playback -----------------------------------------------------------
 
@@ -568,10 +568,14 @@ class MediaBrowseTree(
         startIndex: Int,
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
-        ensurePlayerFor(
-            mediaItems.getOrNull(startIndex.coerceAtLeast(0))?.mediaId
-                ?: mediaItems.firstOrNull()?.mediaId,
-        )
+        val source = app.preferences.backend.value
+        val requested = mediaItems.getOrNull(startIndex.coerceAtLeast(0)) ?: mediaItems.firstOrNull()
+        val first = requested?.let { stripBrowseId(it).mediaId }
+        if (mediaItems.any { !PlaybackPolicy.accepts(source, stripBrowseId(it).mediaId) }) {
+            throw IllegalArgumentException("Track belongs to another source")
+        }
+        ensurePlayerFor(first)
+        check(source == app.preferences.backend.value) { "Playback source changed" }
 
         val single = mediaItems.singleOrNull()
         val parts = single?.mediaId?.let(::splitTrackId)
@@ -582,7 +586,8 @@ class MediaBrowseTree(
             )
 
         val (parentId, trackUri) = parts
-        val tracks = tracksOf(parentId)
+        val tracks = tracksOf(parentId).filter { PlaybackPolicy.accepts(source, it.uri) }
+        check(source == app.preferences.backend.value) { "Playback source changed while loading" }
         val index = tracks.indexOfFirst { it.uri == trackUri }
         if (index < 0) {
             return@future MediaSession.MediaItemsWithStartPosition(
@@ -604,7 +609,9 @@ class MediaBrowseTree(
         controller: MediaSession.ControllerInfo,
         mediaItems: MutableList<MediaItem>,
     ): ListenableFuture<MutableList<MediaItem>> =
-        Futures.immediateFuture(mediaItems.map(::stripBrowseId).toMutableList())
+        Futures.immediateFuture(mediaItems.map(::stripBrowseId).filterTo(mutableListOf()) {
+            PlaybackPolicy.accepts(app.preferences.backend.value, it.mediaId)
+        })
 
     /** Turns a browse id back into the plain Spotify URI [PlayQueue] insists on. */
     private fun stripBrowseId(item: MediaItem): MediaItem {

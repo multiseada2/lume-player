@@ -2,6 +2,8 @@
 
 package dev.lelonio.square.playback
 
+import kotlinx.coroutines.sync.withLock
+
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
 import android.content.Intent
@@ -441,6 +443,9 @@ class PlaybackService : MediaLibraryService() {
     /** Owns the AudioTrack the native sink writes into; Spotify's alone. */
     private val audioOutput get() = container.spotifyBackend.audioOutput
 
+    private val swapLock = kotlinx.coroutines.sync.Mutex()
+    private lateinit var owner: dev.lelonio.square.backend.BackendId
+    private var reverbJob: Job? = null
     private lateinit var playbackStore: PlaybackStore
     private lateinit var quality: dev.lelonio.square.data.QualityStore
     private lateinit var crossfade: dev.lelonio.square.data.CrossfadeStore
@@ -463,8 +468,9 @@ class PlaybackService : MediaLibraryService() {
         // The keeper starts this engine again when its start failed; see
         // SessionKeeper.engine.
         SessionKeeper.engine = SessionKeeper.Engine(running = { engineStarted }, start = { connectEngine() })
-        playbackStore = PlaybackStore(this)
         container = application as dev.lelonio.square.SquareApplication
+        owner = container.preferences.backend.value
+        playbackStore = PlaybackStore(this, owner)
         // The container's own store, not one of this service's making. Two
         // instances mean two refresh locks, so the screen and the engine could
         // refresh the same token at once: Spotify retires it as it issues the
@@ -474,7 +480,7 @@ class PlaybackService : MediaLibraryService() {
         quality = container.quality
         crossfade = container.crossfade
 
-        player = buildPlayer(container.preferences.backend.value)
+        player = buildPlayer(owner)
         startListeningRecorder()
         startWidgetUpdates()
         browseTree = MediaBrowseTree(this, scope, ::ensurePlayerFor, ::resumption)
@@ -843,7 +849,9 @@ class PlaybackService : MediaLibraryService() {
         // Same reasoning for the source itself: swapping backends is swapping
         // the player under a live session, which only the service can do.
         scope.launch {
-            container.preferences.backend.drop(1).collect(::switchBackend)
+            container.preferences.backend.collect { source ->
+                if (source != owner) switchBackend(source)
+            }
         }
 
         startSpotifyEngineIfActive()
@@ -935,6 +943,7 @@ class PlaybackService : MediaLibraryService() {
                 val metadata = playing?.mediaMetadata?.buildUpon()?.setDurationMs(null)?.build()
 
                 swapPlayer(PlayerKind.VIDEO, restore = false)
+                if (playerKind != PlayerKind.VIDEO || owner != container.preferences.backend.value) return
                 val item = androidx.media3.common.MediaItem.Builder()
                     .setUri(android.net.Uri.fromFile(file))
                     .setMediaId(identity ?: request.fileId)
@@ -1038,7 +1047,7 @@ class PlaybackService : MediaLibraryService() {
                 } else kind
             }
         }
-        if (wanted == playerKind) return
+        if (wanted == playerKind && owner == container.preferences.backend.value && !swapLock.isLocked) return
 
         // Leaving the video behind, if that is what was in front.
         //
@@ -1177,6 +1186,7 @@ class PlaybackService : MediaLibraryService() {
             try {
                 if (wanted == PlayerKind.SOLOIST) dev.lelonio.square.playback.soloist.SoloistEngine.dropHandQueueSoon()
                 swapPlayer(wanted, restore = false, keepSounding = overlap)
+                if (playerKind != wanted || owner != container.preferences.backend.value) return@launch
                 player.setMediaItems(items, index, position)
                 player.prepare()
                 if (playing) player.play()
@@ -1271,6 +1281,7 @@ class PlaybackService : MediaLibraryService() {
         }
         val pending = pendingWebPlayback ?: return
         swapPlayer(PlayerKind.SPOTIFY_WEB, restore = false)
+        if (playerKind != PlayerKind.SPOTIFY_WEB || owner != container.preferences.backend.value) return
         player.setMediaItems(pending.items, pending.index, pending.position)
         player.shuffleModeEnabled = pending.shuffle
         player.repeatMode = pending.repeat
@@ -1409,7 +1420,8 @@ class PlaybackService : MediaLibraryService() {
 
             // Reverb is not part of the Player interface, so it arrives here
             // rather than through the media session.
-            scope.launch {
+            reverbJob?.cancel()
+            reverbJob = scope.launch {
                 AudioEffects.reverb.collect(audioOutput::setReverbAmount)
             }
             built
@@ -1433,12 +1445,25 @@ class PlaybackService : MediaLibraryService() {
      * every controller bound to it, and the media session API exists precisely
      * so the player behind it can be replaced.
      */
-    private fun switchBackend(backendId: dev.lelonio.square.backend.BackendId) = scope.launch {
-        swapPlayer(kindFor(backendId))
+    private suspend fun switchBackend(backendId: dev.lelonio.square.backend.BackendId) {
+        if (backendId == container.preferences.backend.value) swapPlayer(kindFor(backendId), fromPicker = true)
     }
 
     /** The swap itself; see [switchBackend] and [ensurePlayerFor]. */
-    private suspend fun swapPlayer(kind: PlayerKind, restore: Boolean = true, keepSounding: Boolean = false) {
+    private suspend fun swapPlayer(
+        kind: PlayerKind, restore: Boolean = true, keepSounding: Boolean = false, fromPicker: Boolean = false,
+    ) = swapLock.withLock {
+        val selected = container.preferences.backend.value
+        if (fromPicker && owner == selected) return@withLock
+        if (kind != PlayerKind.LOCAL && (kind == PlayerKind.YOUTUBE) !=
+            (selected == dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC)) return@withLock
+        if (owner == selected && kind == playerKind) return@withLock
+        swapPlayerLocked(kind, restore, keepSounding, selected)
+    }
+
+    private suspend fun swapPlayerLocked(
+        kind: PlayerKind, restore: Boolean, keepSounding: Boolean, selected: dev.lelonio.square.backend.BackendId,
+    ) {
         // Only a player with something in it has anything to save, and saving
         // an empty one does not write nothing: it clears the store. At startup
         // the player being swapped away from is the one just built, empty, so
@@ -1447,6 +1472,15 @@ class PlaybackService : MediaLibraryService() {
         saveJob?.cancel()
         pendingSave?.cancel()
 
+        if (owner != selected) {
+            engineChange?.cancel()
+            pendingWebPlayback = null
+            runCatching { player.pause() }
+            dev.lelonio.square.data.RemoteConnect.clear()
+            dev.lelonio.square.backend.spotify.SpotifyVideoMode.reset()
+            reverbJob?.cancel()
+        }
+
         // The engine goes only when another *service* takes over.
         //
         // Playing a file from the phone is not leaving Spotify: the session is
@@ -1454,7 +1488,7 @@ class PlaybackService : MediaLibraryService() {
         // an mp3 left the library unable to answer anything until the listener
         // went back to a Spotify track. It stays up, and the local player takes
         // the speaker for as long as it is in front.
-        if (librespot != null && kind == PlayerKind.YOUTUBE) {
+        if ((librespot != null || parkedSpotify != null) && kind == PlayerKind.YOUTUBE) {
             // Off the main thread, and this is why the switch is a coroutine at
             // all: shutting the native engine down means stopping its threads
             // and closing its session, which took long enough to hang the input
@@ -1513,7 +1547,7 @@ class PlaybackService : MediaLibraryService() {
             // restored into — leaving it out is what made a local song paused
             // at closing time impossible to start again: the screen had it, the
             // player had nothing.
-            if (restore) restoreTimeline(container.preferences.backend.value)
+            if (restore) restoreTimeline(owner)
             followReverb()
             observeForSaving()
             return
@@ -1566,6 +1600,10 @@ class PlaybackService : MediaLibraryService() {
         // Video belongs to the source that was playing it.
         dev.lelonio.square.backend.youtube.YouTubeVideoMode.reset()
 
+        if (owner != selected) {
+            owner = selected
+            playbackStore = PlaybackStore(this, owner)
+        }
         player = buildPlayer(kind)
         player.addListener(buttonsListener)
         session?.player = player
@@ -1582,7 +1620,7 @@ class PlaybackService : MediaLibraryService() {
         if (librespot != null) {
             connectEngine(restoreQueue = restore)
         } else {
-            if (restore) restoreTimeline(container.preferences.backend.value)
+            if (restore) restoreTimeline(owner)
             observeForSaving()
         }
     }
@@ -1917,10 +1955,13 @@ class PlaybackService : MediaLibraryService() {
         // Guards against the repeated ACTION_CONNECT the UI may send: the native
         // side rejects a second start, and that error would look like a login
         // failure and clear a perfectly good session.
+        if (container.preferences.backend.value != dev.lelonio.square.backend.BackendId.SPOTIFY) return@launch
         if (engineStarted || !container.spotifySignedIn) return@launch
         // Nothing to authenticate against while another backend is playing, and
         // starting the engine would take the audio device out from under it.
         val engine = librespot ?: return@launch
+        fun stillCurrent() = (engine === librespot || engine === parkedSpotify) &&
+            container.preferences.backend.value == dev.lelonio.square.backend.BackendId.SPOTIFY
         engineStarted = true
 
         // Before the engine plays anything. The player asks this store on every
@@ -1948,6 +1989,7 @@ class PlaybackService : MediaLibraryService() {
                     android.util.Log.w(TAG, "no token, logging in with the kept credential", error)
                     ""
                 }
+            if (!stillCurrent()) return@launch
             withContext(Dispatchers.IO) {
                 val begin = { NativeBridge.start(
                     // Must match the id the OAuth token was minted for.
@@ -2007,6 +2049,7 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }.onFailure { error ->
+            if (!stillCurrent()) return@launch
             engineStarted = false
             android.util.Log.e(TAG, "engine start failed: $error", error)
             // Not up at all, which on no data is ordinary: the keeper starts it
@@ -2032,6 +2075,7 @@ class PlaybackService : MediaLibraryService() {
                 ).show()
             }
         }.onSuccess {
+            if (!stillCurrent()) return@launch
             // Started is not the same as connected any more. With music on the
             // phone the engine comes up even when the handshake failed, with a
             // player and no session, and the app has to know which of the two
@@ -2048,6 +2092,7 @@ class PlaybackService : MediaLibraryService() {
             // than left silent until their playlist is opened.
             runCatching { bindSavedLocalEntries() }
                 .onFailure { android.util.Log.w(TAG, "local files not matched: $it") }
+            if (!stillCurrent()) return@launch
             dev.lelonio.square.data.LocalFileBindings.push()
             // Up with no session: try again for as long as there is a network.
             if (offline) SessionKeeper.sessionMissing()
@@ -2352,9 +2397,10 @@ class PlaybackService : MediaLibraryService() {
             // saving it empty would clear the one it is about to restore.
             if (player !== source) return@launch
             val snapshot = playbackSnapshot() ?: return@launch
+            val store = playbackStore
             val generation = saveGeneration.incrementAndGet()
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                runCatching { writeSnapshot(snapshot, generation) }
+                runCatching { writeSnapshot(snapshot, generation, store) }
                     .onFailure { android.util.Log.w(TAG, "queue not saved: $it") }
             }
         }
@@ -2371,10 +2417,10 @@ class PlaybackService : MediaLibraryService() {
         writeSnapshot(snapshot, saveGeneration.incrementAndGet())
     }
 
-    private fun writeSnapshot(snapshot: SavedPlayback, generation: Long) {
+    private fun writeSnapshot(snapshot: SavedPlayback, generation: Long, store: PlaybackStore = playbackStore) {
         synchronized(saveLock) {
             // An empty queue clears the store; see PlaybackStore.save.
-            if (generation == saveGeneration.get()) playbackStore.save(snapshot)
+            if (generation == saveGeneration.get()) store.save(snapshot)
         }
     }
 

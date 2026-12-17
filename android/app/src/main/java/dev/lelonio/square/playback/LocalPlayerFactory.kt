@@ -59,6 +59,11 @@ object LocalPlayerFactory {
         )
         .setLooper(host.looper)
         .build()
+        .apply {
+            setPreloadConfiguration(ExoPlayer.PreloadConfiguration(
+                PlaybackPolicy.preloadUs(local = true, limited = false, saver = false),
+            ))
+        }
 
     /**
      * The sink, with the app's own vocoder in its chain.

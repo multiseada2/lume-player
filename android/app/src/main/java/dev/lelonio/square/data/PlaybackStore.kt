@@ -36,7 +36,8 @@ data class SavedPlayback(
  * playing music by itself when opened is worse than one that forgets. The
  * restored session is always paused, ready at the right position.
  */
-class PlaybackStore(context: Context) {
+class PlaybackStore(context: Context, private val source: dev.lelonio.square.backend.BackendId) {
+    private val key = dev.lelonio.square.playback.PlaybackPolicy.queueKey(source)
 
     private val prefs = context.applicationContext
         .getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
@@ -62,18 +63,24 @@ class PlaybackStore(context: Context) {
             )
         }
         prefs.edit()
-            .putString(KEY_STATE, json.encodeToString(SavedPlayback.serializer(), trimmed))
+            .putString(key, json.encodeToString(SavedPlayback.serializer(), trimmed))
             .apply()
     }
 
     fun load(): SavedPlayback? {
-        val raw = prefs.getString(KEY_STATE, null) ?: return null
+        // Read the legacy snapshot only for its owning catalogue. Never resurrect a cleared queue.
+        val raw = prefs.getString(key, null) ?: prefs.getString(KEY_STATE, null) ?: return null
+        if (raw.isEmpty()) return null
         return runCatching { json.decodeFromString(SavedPlayback.serializer(), raw) }
             .getOrNull()
-            ?.takeIf { it.tracks.isNotEmpty() }
+            ?.takeIf { state ->
+                state.tracks.isNotEmpty() && state.tracks.all {
+                    dev.lelonio.square.playback.PlaybackPolicy.accepts(source, it.uri)
+                }
+            }
     }
 
-    fun clear() = prefs.edit().remove(KEY_STATE).apply()
+    fun clear() = prefs.edit().putString(key, "").apply()
 
     private companion object {
         const val FILE_NAME = "square_playback"

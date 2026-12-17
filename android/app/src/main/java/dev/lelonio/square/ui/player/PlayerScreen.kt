@@ -85,7 +85,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -1260,7 +1260,12 @@ fun PlayerScreen(
                     TopBar(
                         backdrop = upperBackdrop,
                         panel = panel,
-                        source = state.source,
+                        source = when {
+                            state.source.isNotBlank() && state.source != stringResource(R.string.search) -> state.source
+                            state.mediaId?.startsWith("ytmusic:") == true -> stringResource(R.string.backend_youtube)
+                            state.mediaId?.startsWith("spotify:") == true -> stringResource(R.string.backend_spotify)
+                            else -> state.source
+                        },
                         onOpenSource = state.contextUri?.let { uri ->
                             {
                                 onCollapse()
@@ -1876,16 +1881,18 @@ fun PlayerScreen(
                                 .sharedPill(sharedScope, animatedScope),
                         ) {
                             val titleShape = RoundedCornerShape(LumePlayerStyle.titleCorner)
+                            val film = LocalPlayerFilm.current
+                            val accent = LumePlayerStyle.actionFill(MaterialTheme.colorScheme.primary)
+                            val titleBrush = remember(film, accent) {
+                                Brush.horizontalGradient(listOf(
+                                    androidx.compose.ui.graphics.lerp(film, accent, .09f).copy(alpha = .88f),
+                                    film.copy(alpha = .65f),
+                                ))
+                            }
                             Box(
-                                Modifier.matchParentSize().background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            LocalPlayerFilm.current.copy(alpha = .80f),
-                                            LocalPlayerFilm.current.copy(alpha = .56f),
-                                        ),
-                                    ),
-                                    titleShape,
-                                ),
+                                Modifier.matchParentSize()
+                                    .background(titleBrush, titleShape)
+                                    .border(1.dp, accent.copy(alpha = .18f), titleShape),
                             )
                             Row(
                                 Modifier.padding(start = 15.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
@@ -2493,16 +2500,7 @@ private fun TopBar(
             // being shown: the panel names above it are labels for what is on
             // screen already.
             val open = onOpenSource.takeIf { panel == PlayerPanel.NONE && source.isNotBlank() }
-            // Light, with a shadow, whichever way the phone is set.
-            //
-            // This line is the only text on the player with nothing behind it
-            // but the picture — the title and the transport sit on the field
-            // below the fade, and the buttons beside it have their own glass.
-            // Following the theme put black letters straight onto a Canvas in
-            // the light setting, and pausing made it worse, since the veil that
-            // dims a stopped clip was then darkening the very thing those
-            // letters needed to be lighter than. A photograph has no side to
-            // be on: what works over one is light type with a shadow under it.
+            // A small film keeps the source readable even over lettering in the cover.
             if (dj && panel == PlayerPanel.NONE) {
                 // The DJ's queue: the mark alone says where the songs come
                 // from, and who is talking between them.
@@ -2511,17 +2509,16 @@ private fun TopBar(
                 }
             } else Text(
                 title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.55f),
-                        offset = Offset(0f, 1f),
-                        blurRadius = 14f,
-                    ),
-                ),
+                style = MaterialTheme.typography.titleMedium,
                 color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .wrapContentWidth()
+                    .background(LumePlayerStyle.headerFilm, RoundedCornerShape(50))
+                    .padding(horizontal = LumePlayerStyle.headerInset, vertical = LumePlayerStyle.headerPadding)
                     .then(
                         if (open != null) Modifier.plainClickable(open) else Modifier,
                     ),

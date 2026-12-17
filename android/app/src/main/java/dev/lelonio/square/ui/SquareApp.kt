@@ -550,9 +550,16 @@ fun SquareApp(
 
     // The session as it was left, so the player has something to draw before
     // the media controller connects. Read once, off the saved queue.
-    val seed = remember(context) { savedPlaybackSeed(context) }
-    val localState = rememberPlaybackState(player, seed)
-    val local by localState
+    val preferences = remember(context) {
+        (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
+    }
+    val backend by preferences.backend.collectAsStateWithLifecycle()
+    val seed = remember(context, backend) { savedPlaybackSeed(context, backend) }
+    val localState = androidx.compose.runtime.key(backend) { rememberPlaybackState(player, seed) }
+    val live by localState
+    val local = if (!live.hasItem || dev.lelonio.square.playback.PlaybackPolicy.accepts(backend, live.mediaId)) {
+        live
+    } else PlaybackState()
 
     /**
      * Playback on another of the account's devices, when there is any.
@@ -579,7 +586,7 @@ fun SquareApp(
     val inPlaylists by viewModel.inPlaylists.collectAsStateWithLifecycle()
     val homeShelves by viewModel.homeShelves.collectAsStateWithLifecycle()
     val homeShelvesLoading by viewModel.homeShelvesLoading.collectAsStateWithLifecycle()
-    val remote = elsewhere?.takeIf { elsewhereActive }
+    val remote = elsewhere?.takeIf { dev.lelonio.square.playback.PlaybackPolicy.remote(backend, elsewhereActive) }
     val pagesFromCover by (context.applicationContext as dev.lelonio.square.SquareApplication)
         .preferences.pagesFromCover.collectAsStateWithLifecycle()
     androidx.compose.runtime.SideEffect { PageMorph.enabled = pagesFromCover }
@@ -839,8 +846,9 @@ fun SquareApp(
     val wrappedLoading by viewModel.wrappedLoading.collectAsStateWithLifecycle()
     val newEpisodes by viewModel.newEpisodes.collectAsStateWithLifecycle()
     val videoFileId by viewModel.videoFileId.collectAsStateWithLifecycle()
-    val spotifyVideoOn by dev.lelonio.square.backend.spotify.SpotifyVideoMode.enabled
+    val spotifyVideoEnabled by dev.lelonio.square.backend.spotify.SpotifyVideoMode.enabled
         .collectAsStateWithLifecycle()
+    val spotifyVideoOn = backend == dev.lelonio.square.backend.BackendId.SPOTIFY && spotifyVideoEnabled
     val spotifyVideoGeneration by dev.lelonio.square.backend.spotify.SpotifyVideoMode.generation
         .collectAsStateWithLifecycle()
 
@@ -1056,13 +1064,9 @@ fun SquareApp(
     // position makes the first frame the player itself; waiting for the media
     // controller to connect and *then* animating is what showed the home page
     // for a moment first.
-    val preferences = remember(context) {
-        (context.applicationContext as dev.lelonio.square.SquareApplication).preferences
-    }
 
     /** False only until the source has been picked once; see BackendChoiceScreen. */
     val backendChosen by preferences.backendChosen.collectAsStateWithLifecycle()
-    val backend by preferences.backend.collectAsStateWithLifecycle()
     val youtubeHome by viewModel.youtubeHome.collectAsStateWithLifecycle()
     val sourceNew by viewModel.sourceNew.collectAsStateWithLifecycle()
     val sourceRadio by viewModel.sourceRadio.collectAsStateWithLifecycle()
@@ -4848,8 +4852,8 @@ private fun UpdatePrompt(
 /** At most one check every six hours, however often the app is opened. */
 private const val UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
 
-private fun savedPlaybackSeed(context: android.content.Context): PlaybackState? {
-    val saved = dev.lelonio.square.data.PlaybackStore(context).load() ?: return null
+private fun savedPlaybackSeed(context: android.content.Context, backend: dev.lelonio.square.backend.BackendId): PlaybackState? {
+    val saved = dev.lelonio.square.data.PlaybackStore(context, backend).load() ?: return null
     val position = saved.shuffleOrder?.getOrNull(saved.index) ?: saved.index
     val track = saved.tracks.getOrNull(position)?.takeIf { it.name.isNotBlank() } ?: return null
     return PlaybackState(

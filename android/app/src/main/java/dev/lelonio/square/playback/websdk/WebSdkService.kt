@@ -58,6 +58,14 @@ class WebSdkService : Service() {
                 override fun onStop() { search?.cancel(); stopPlayback() }
             })
         }
+        scope.launch {
+            (application as dev.lelonio.square.SquareApplication).preferences.backend.collect { source ->
+                if (source != dev.lelonio.square.backend.BackendId.SPOTIFY) {
+                    media.isActive = false
+                    stopPlayback()
+                }
+            }
+        }
         scope.launch { engine.state.collect { next ->
             update(next)
             if (next.stage in setOf("error", "idle", "capable") && foreground) {

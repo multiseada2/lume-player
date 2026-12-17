@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lume — player de música offline para Android</title>
+<meta name="description" content="Lume é um player de música para Android 10 ou superior: biblioteca offline, fundo que segue a capa, pílula de vidro e Live Updates no Android 16.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='14' fill='%23f2a65a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
+
+<header class="nav">
+  <nav class="nav-inner" aria-label="Principal">
+    <a class="nav-brand" href="#topo" aria-label="Lume, início">
+      <span class="nav-dot" aria-hidden="true"></span>Lume
+    </a>
+    <ul class="nav-links">
+      <li><a href="#biblioteca">Biblioteca</a></li>
+      <li><a href="#fundo">Tela</a></li>
+      <li><a href="#vidro">Vidro</a></li>
+      <li><a href="#live">Android 16</a></li>
+      <li><a href="#capas">Capas</a></li>
+    </ul>
+    <a class="nav-cta" href="#baixar">Baixar <span aria-hidden="true">›</span></a>
+  </nav>
+</header>
+
+<main id="conteudo">
+
+  <!-- História: um palco fixo com o celular atrás dos capítulos -->
+  <div class="story" id="topo">
+    <div class="stage" id="stage">
+      <canvas id="phone3d" role="img" aria-label="Celular com o Lume aberto na tela Tocando agora"></canvas>
+      <div class="css-phone" id="phoneFallback" hidden aria-hidden="true">
+        <div class="css-screen">
+          <p class="css-eyebrow">Tocando agora</p>
+          <div class="css-art"></div>
+          <p class="css-title">Sua biblioteca</p>
+          <p class="css-sub">direto do aparelho</p>
+          <div class="css-pill"><span></span><i></i><i></i><i></i></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="chapters">
+
+      <section class="hero chapter" data-view="hero" data-screen="player" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow">Player de música para Android</p>
+          <h1 id="hero-title">Lume</h1>
+          <p class="hero-tag">Toca as músicas do seu celular. Sem conta e sem internet.</p>
+          <p class="hero-actions">
+            <a class="cta" href="https://github.com/multiseada2/lume-player/releases/tag/v0.1.0">Baixar v0.1.0 <span aria-hidden="true">›</span></a>
+            <a class="link" href="https://github.com/multiseada2/lume-player">Ver no GitHub <span aria-hidden="true">›</span></a>
+          </p>
+          <p class="hero-note">Versão 0.1.0 em testes, para qualquer Android 10 ou superior. O Spotify ainda não funciona.</p>
+        </div>
+      </section>
+
+      <section class="feature feature--left chapter" id="biblioteca" data-view="biblioteca" data-screen="library" aria-labelledby="t-biblioteca">
+        <div class="copy">
+          <p class="eyebrow">Biblioteca offline</p>
+          <h2 id="t-biblioteca">Tudo sai<br>do aparelho.</h2>
+          <p class="lede">O Lume lê músicas, álbuns, artistas e busca direto da memória do celular. Não pede conta e não usa nuvem.</p>
+        </div>
+      </section>
+
+      <section class="feature feature--right chapter" id="fundo" data-view="fundo" data-screen="player" aria-labelledby="t-fundo">
+        <div class="copy">
+          <p class="eyebrow">Fundo dinâmico</p>
+          <h2 id="t-fundo">A cor da capa<br>vira luz.</h2>
+          <p class="lede">Na tela de reprodução, o Lume usa a cor da capa para iluminar o fundo. O resto da tela continua preto puro.</p>
+        </div>
+      </section>
+
+      <section class="feature feature--left chapter" id="vidro" data-view="vidro" data-screen="player" aria-labelledby="t-vidro">
+        <div class="copy">
+          <p class="eyebrow">Pílula de vidro</p>
+          <h2 id="t-vidro">Navegação numa<br>pílula de vidro.</h2>
+          <p class="lede">Os botões de navegação e o mini-player ficam juntos numa pílula translúcida. O resto da tela é preto puro.</p>
+        </div>
+      </section>
+
+      <section class="feature feature--right chapter" id="live" data-view="live" data-screen="nowbar" aria-labelledby="t-live">
+        <div class="copy">
+          <p class="eyebrow">Live Updates no Android 16</p>
+          <h2 id="t-live">Controles fora<br>do app.</h2>
+          <p class="lede">No Android 16, a faixa em reprodução aparece com progresso ao vivo: na Now Bar do Galaxy e na barra de status em outros aparelhos. Em versões anteriores do Android, o Lume usa uma notificação de mídia comum.</p>
+        </div>
+      </section>
+
+      <section class="feature feature--left chapter" id="capas" data-view="capas" data-screen="covers" aria-labelledby="t-capas">
+        <div class="copy">
+          <p class="eyebrow">Capas automáticas</p>
+          <h2 id="t-capas">Busca a capa<br>que falta.</h2>
+          <p class="lede">O Lume procura capa, artista e álbum no MusicBrainz e no Cover Art Archive. Você vê a prévia e só aplica se quiser.</p>
+        </div>
+      </section>
+
+      <section class="finale chapter" id="finale" data-view="finale" data-screen="player" aria-labelledby="t-finale">
+        <div class="copy">
+          <h2 id="t-finale">Baixe e teste.</h2>
+          <p class="lede">O Lume é grátis e aberto. O código está no GitHub.</p>
+          <p class="finale-actions"><a class="link" href="#baixar">Baixar o APK <span aria-hidden="true">›</span></a></p>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <section class="specs" aria-labelledby="t-specs">
+    <div class="wrap">
+      <h2 class="section-title" id="t-specs">Ficha técnica.</h2>
+      <dl class="spec-grid">
+        <div><dt>Plataforma</dt><dd>Android 10 ou superior, de qualquer marca</dd></div>
+        <div><dt>Feito com</dt><dd>Kotlin e Jetpack Compose</dd></div>
+        <div><dt>Reprodução</dt><dd>Media3, fila e controles do sistema</dd></div>
+        <div><dt>Vidro</dt><dd>Haze com shader AGSL</dd></div>
+        <div><dt>Dados</dt><dd>Ficam só no aparelho, em Room</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="status" id="status" aria-labelledby="t-status">
+    <div class="wrap">
+      <p class="eyebrow">Versão 0.1.0</p>
+      <h2 class="section-title" id="t-status">Ainda em<br>desenvolvimento.</h2>
+      <p class="lede">O Lume é um projeto pessoal e aberto. A primeira versão pública ainda tem falhas e recursos faltando.</p>
+
+      <div class="status-cols">
+        <div>
+          <h3>Já funciona</h3>
+          <ul class="big-list">
+            <li>Biblioteca offline e reprodução local</li>
+            <li>Fundo dinâmico, pílula de vidro e mini-player</li>
+            <li>Live Updates no Android 16, incluindo a Now Bar nos Galaxy</li>
+            <li>Capas e metadados com prévia</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Ainda não</h3>
+          <ul class="big-list dim">
+            <li>Spotify<small>Exige Premium e um client ID próprio.</small></li>
+            <li>Letras sincronizadas</li>
+            <li>Widget, equalizador e crossfade</li>
+            <li>Editor manual de metadados</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="download" id="baixar" aria-labelledby="t-baixar">
+    <h2 id="t-baixar">Baixar o Lume.</h2>
+    <p class="lede">Versão 0.1.0 para qualquer aparelho com Android 10 ou superior.</p>
+    <p class="download-actions">
+      <a class="cta" href="https://github.com/multiseada2/lume-player/releases/tag/v0.1.0">Baixar o APK <span aria-hidden="true">›</span></a>
+      <a class="link" href="https://github.com/multiseada2/lume-player">Código no GitHub <span aria-hidden="true">›</span></a>
+    </p>
+    <p class="fine">Prefere compilar? Clone o repositório e rode <code>./gradlew assembleDebug</code> com JDK 17 e Android SDK 36.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Lume Player — projeto pessoal, código aberto no GitHub.</p>
+  <p>Android e Now Bar são marcas dos seus respectivos donos. Now Bar é o nome que a Samsung usa para os Live Updates do Android 16 nos aparelhos Galaxy. O Lume não é afiliado ao Spotify.</p>
+</footer>
+
+<script>
+/* Bibliotecas: CDN primeiro, cópia local em lib/ como reserva.
+   Conteúdo visível sem JS; animação é camada por cima. */
+(function () {
+  var libs = [
+    ["https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js", "lib/gsap.min.js", "gsap"],
+    ["https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js", "lib/ScrollTrigger.min.js", "ScrollTrigger"],
+    ["https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js", "lib/three.min.js", "THREE"]
+  ];
+  function load(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = src; s.onload = resolve; s.onerror = reject;
+      document.body.appendChild(s);
+    });
+  }
+  function loadWithFallback(cdn, local, globalName) {
+    return Promise.race([
+      load(cdn),
+      new Promise(function (_, reject) { setTimeout(reject, 2500); })
+    ]).catch(function () {
+      if (!window[globalName]) return load(local);
+    });
+  }
+  libs.reduce(function (chain, lib) {
+    return chain.then(function () { return loadWithFallback(lib[0], lib[1], lib[2]); });
+  }, Promise.resolve()).then(function () {
+    var s = document.createElement("script");
+    s.src = "main.js";
+    document.body.appendChild(s);
+  });
+})();
+</script>
+</body>
+</html>

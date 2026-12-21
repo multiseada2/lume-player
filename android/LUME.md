@@ -1,8 +1,14 @@
-# Lume para Android · 4.0.0-square04
+# Lume para Android · 4.0.0-square05
 
-Modificado de 15 a 17 de dezembro de 2026 a partir do Square 2.13.1 de Lelonio, commit 1c58579b0879006b020d82d74a65dea98718920e. O README original descreve o upstream. A edição Lume conserva as licenças e atribuições do projeto e de seus componentes. Consulte LICENSE e README.md.
+Modificado de 15 a 20 de dezembro de 2026 a partir do Square 2.13.1 de Lelonio, commit 1c58579b0879006b020d82d74a65dea98718920e. O README original descreve o upstream. A edição Lume conserva as licenças e atribuições do projeto e de seus componentes. Consulte LICENSE e README.md.
 
 Este projeto experimental usa o pacote com.joao.lume.square para testar sem substituir o Lume instalado. Os dados das duas instalações ficam separados. A edição não consulta o instalador de atualizações do Square. O APK oficial do projeto utiliza a mesma assinatura Android Debug da revisão anterior.
+
+A revisão 87 mantém a assinatura da revisão 86. No perfil Desempenho, a capa estática e os painéis usam uma transição de conteúdo sem uma segunda camada de opacidade. A película de fundo leva 200 ms. O player evita reposicionar o painel a cada quadro de abertura.
+
+No Spotify, o Soloist mantém o primeiro comando imediato e agrupa os avanços seguintes em 100 ms. O player web tenta avançar pela fila do SDK quando a faixa atual e a próxima coincidem, a fila não sofreu edições e o player está pronto. Duplicatas consecutivas ou uma divergência usam o envio da fila. Sem confirmação em 1,6 s, o player tenta o envio da fila se a solicitação continuar ativa. O Lume reutiliza os metadados da fila e deixa o buffer de áudio do Spotify com o próprio motor.
+
+Os testes de decisão estão em QueueProjectionTest e em `node tools/test-websdk-next.cjs`. O segundo usa um SDK simulado e verifica apenas o envio do comando. Faltam testes com conta Spotify e medição do tempo até o áudio em aparelhos reais.
 
 A revisão 86 atualiza as revisões 83 a 85 com a mesma assinatura de teste. O perfil Desempenho mantém a película e os reflexos, sem desfoque de tela inteira ao abrir painéis. Equilibrado e Qualidade reutilizam os efeitos em até seis e dezesseis níveis. A animação e o escurecimento acompanham o progresso contínuo do gesto. A economia de bateria libera a preferência da janela pela maior frequência até 120 Hz.
 

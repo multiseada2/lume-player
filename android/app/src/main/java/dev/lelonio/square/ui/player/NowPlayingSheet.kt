@@ -146,6 +146,7 @@ fun NowPlayingSheet(
         // at nothing and not drawn at all.
         val keep = dev.lelonio.square.ui.perf.DeviceTier.midRange &&
             dev.lelonio.square.ui.perf.FrameRate.keepPlayer
+        val fullyHidden by remember(progress) { derivedStateOf { progress.value <= 0.001f } }
         if (expandedVisible || keep) {
             Box(
                 Modifier
@@ -154,7 +155,7 @@ fun NowPlayingSheet(
                     // far off the screen, where no touch can find it. Read
                     // while placing, so it costs a placing and no more.
                     .offset {
-                        if (progress.value <= 0.001f) IntOffset(0, 100_000) else IntOffset.Zero
+                        if (fullyHidden) IntOffset(0, 100_000) else IntOffset.Zero
                     }
                     .graphicsLayer {
                         val f = progress.value.coerceIn(0f, 1f)

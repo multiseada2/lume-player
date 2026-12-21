@@ -23,6 +23,17 @@ function emitState(state) {
   event('state', {uri: track.uri || '', ended: !!ended, paused: state.paused, position: state.position, duration: state.duration,
     title: track.name, artist: track.artists.map(a => a.name).join(', ')});
 }
+// Only advance an already confirmed adjacent track. Native owns queue edits and fallback.
+window.advanceQueued = (current, target) => {
+  const queue = lastState?.track_window;
+  if (!player || lastState?.paused || lastState?.disallows?.skipping_next ||
+      queue?.current_track?.uri !== current || current === target ||
+      queue?.next_tracks?.[0]?.uri !== target) return false;
+  try {
+    player.nextTrack().catch(() => {}); // Native timeout handles a failed or missing confirmation.
+    return true;
+  } catch (_) { return false; }
+};
 window.command = async (name, position) => {
   if (!player) return;
   try {

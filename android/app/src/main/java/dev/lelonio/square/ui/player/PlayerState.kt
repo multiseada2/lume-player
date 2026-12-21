@@ -293,7 +293,7 @@ fun rememberQueue(player: Player?): State<List<QueueEntry>> {
             return@DisposableEffect onDispose {}
         }
 
-        fun rebuild() {
+        fun rebuild(timelineChanged: Boolean = true) {
             val current = player.currentMediaItemIndex
             // The last few heard as well as what comes next.
             //
@@ -303,11 +303,20 @@ fun rememberQueue(player: Player?): State<List<QueueEntry>> {
             // that had ended simply vanished from the list, which read as the
             // app throwing it away (#30).
             val from = (current - QUEUE_HISTORY).coerceAtLeast(0)
+            val previous = if (timelineChanged) emptyList() else queue.value
+            val first = previous.firstOrNull()?.index ?: 0
             queue.value = (from until player.mediaItemCount).map { index ->
-                val metadata = player.getMediaItemAt(index).mediaMetadata
+                // A seek in the same timeline changes only the current and played flags.
+                previous.getOrNull(index - first)?.let { existing ->
+                    return@map if (existing.isCurrent == (index == current) && existing.played == (index < current)) {
+                        existing
+                    } else existing.copy(isCurrent = index == current, played = index < current)
+                }
+                val item = player.getMediaItemAt(index)
+                val metadata = item.mediaMetadata
                 QueueEntry(
                     index = index,
-                    uri = player.getMediaItemAt(index).mediaId,
+                    uri = item.mediaId,
                     title = metadata.title?.toString().orEmpty(),
                     artist = metadata.artist?.toString().orEmpty(),
                     isCurrent = index == current,
@@ -326,7 +335,7 @@ fun rememberQueue(player: Player?): State<List<QueueEntry>> {
                         Player.EVENT_MEDIA_ITEM_TRANSITION,
                     )
                 ) {
-                    rebuild()
+                    rebuild(events.contains(Player.EVENT_TIMELINE_CHANGED))
                 }
             }
         }

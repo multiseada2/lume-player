@@ -1,17 +1,19 @@
-# Lume 4.0.0-square04 · Android ARM64
+# Lume 4.0.0-square05 · Android ARM64
 
-**Instalação** — Baixe o arquivo Lume-4.0.0-square04-arm64.apk em Assets. Requer Android 8 ou superior e processador ARM64. A revisão 86 atualiza a square03 sem desinstalar. O pacote com.joao.lume.square mantém a assinatura Android Debug das edições anteriores.
+Baixe **Lume-4.0.0-square05-arm64.apk** em Assets. Requer Android 8 ou superior e processador ARM64. A revisão 87 atualiza a square04 sem desinstalar e mantém o pacote `com.joao.lume.square` e a assinatura Android Debug das edições anteriores.
 
 ## Novidades
 
-- Spotify e YouTube Music agora guardam filas e posições separadas. Ao mudar de fonte, o Lume pausa o player anterior e restringe os controles do Spotify Connect ao Spotify.
-- O Media3 pode antecipar em memória até 4 segundos da faixa seguinte no YouTube Music. Em rede tarifada ou com pouca memória, o alvo cai para 1,5 segundo. Para arquivos locais, são 2 segundos. O Spotify mantém o buffer do próprio motor.
-- O nome do serviço ganhou contraste sobre a capa. O painel da faixa e a barra do mini player acompanham a paleta do álbum.
+- O perfil Desempenho usa uma camada a menos na transição entre a capa estática e os painéis. A película de fundo escurece em 200 ms.
+- O player reaproveita os dados da fila entre atualizações. No Spotify, o Soloist envia o primeiro avanço imediatamente e agrupa os seguintes por 100 ms, antes 250 ms.
+- O player web tenta avançar direto quando a fila do Spotify corresponde à do Lume. Se a confirmação demorar mais de 1,6 s e o pedido continuar ativo, o Lume tenta reenviar a fila.
 
-## Validação e limites
+## Testes e limites
 
-Passaram 109 testes unitários. No emulador Android, a troca do YouTube Music para o Spotify sem login e de volta restaurou a faixa pausada na posição correta. A latência entre músicas ainda varia. A reprodução com Spotify Premium, o áudio em aparelho físico e a fluidez a 120 Hz ainda precisam de validação. O lint registra 58 erros de tradução.
+Passaram 113 testes unitários e a verificação isolada de envio de comandos com o SDK simulado. No emulador, a atualização preservou a faixa pausada e dois avanços seguidos no YouTube Music levaram à faixa esperada.
 
-**SHA-256 do APK** `25101aaaa008e1a6e62a1c7cbd5a0ec05a0f97190a3d9ebde23db99689df74e4`
+Ao alternar entre Capa e Efeitos, a mediana por quadro ficou entre 69 e 81 ms em três rodadas, ante 150 ms na square04. Ainda houve quadros atrasados. O teste usou renderização por software e não mede a latência de áudio do Spotify.
 
-O arquivo Lume-Android-4.0.0-square04-source.zip contém o projeto Android, as licenças e as instruções de compilação. Edição baseada no [Square 2.13.1](https://github.com/Lelonio/Square/tree/v2.13.1) de Lelonio.
+Faltam testes com conta Spotify, áudio em aparelho físico e telas de 120 Hz. O lint registra 58 erros de tradução. Integrações não oficiais podem sofrer interrupções ou restrições de conta.
+
+**SHA-256 do APK** `df3fb9e28acf1c344993991514266cc5135d1f57d31a90173c4218813ffdab12`

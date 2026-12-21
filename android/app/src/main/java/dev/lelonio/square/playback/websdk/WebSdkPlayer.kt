@@ -1,5 +1,8 @@
 package dev.lelonio.square.playback.websdk
 
+import dev.lelonio.square.playback.QueueProjection
+import dev.lelonio.square.playback.SpotifySkipPolicy
+
 import android.content.Context
 import android.os.Looper
 import androidx.media3.common.*
@@ -30,6 +33,27 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
     private var shuffle = false
     private var lastReportedPosition = 0L
     private var chunkEnd = 0
+    private val timeline = QueueProjection<Unit, MediaItemData>()
+    private var nextTimeout: Job? = null
+
+    private fun cancelQueuedNext() {
+        nextTimeout?.cancel()
+        nextTimeout = null
+    }
+
+    private fun advanceQueued(previous: String, target: String) {
+        playback = Player.STATE_BUFFERING
+        awaitingTrack = true
+        val timeout = scope.launch {
+            delay(1_600)
+            if (awaitingTrack && wantPlay) startCurrent()
+        }
+        nextTimeout = timeout
+        engine.advanceQueued(previous, target) { sent ->
+            if (!sent && nextTimeout === timeout && wantPlay && awaitingTrack) startCurrent()
+        }
+        invalidateState()
+    }
     /**
      * The queue changed since it was last sent to the SDK, so what the SDK plays
      * after this track is no longer to be trusted. Sending it again would restart
@@ -44,6 +68,7 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
             sdk = next
             if (items.isEmpty()) return@collect
             if (next.error != null) {
+                cancelQueuedNext()
                 playback = Player.STATE_IDLE
                 pending = false
                 awaitingTrack = false
@@ -79,6 +104,7 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
                             if (!next.paused && !next.busy && awaitingTrack) {
                                 // Paused while the track was still on its way:
                                 // its arrival does not undo that.
+                                cancelQueuedNext()
                                 if (wantPlay) awaitingTrack = false
                                 else { engine.command("pause"); playback = Player.STATE_READY }
                             }
@@ -119,18 +145,19 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
             .setContentPositionMs(position).setRepeatMode(repeat).setShuffleModeEnabled(shuffle)
             .setPlayerError(error)
         if (items.isNotEmpty()) {
-            builder.setPlaylist(items.map { entry ->
+            builder.setPlaylist(timeline.get(Unit) { items.map { entry ->
                 val duration = entry.item.mediaMetadata.durationMs ?: C.TIME_UNSET
                 MediaItemData.Builder(entry.uid).setMediaItem(entry.item)
                     .setDurationUs(if (duration == C.TIME_UNSET) C.TIME_UNSET else duration * 1_000)
                     .setIsSeekable(true)
                     .build()
-            }).setCurrentMediaItemIndex(index.coerceIn(items.indices))
+            } }).setCurrentMediaItemIndex(index.coerceIn(items.indices))
         }
         return builder.build()
     }
     private fun done(): ListenableFuture<*> = Futures.immediateVoidFuture()
     private fun startCurrent() {
+        cancelQueuedNext()
         if (items.isEmpty()) return
         pending = true
         error = null
@@ -152,6 +179,7 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
     }
     override fun handlePrepare(): ListenableFuture<*> {
         prepared = true
+        if (wantPlay && (pending || awaitingTrack)) return done()
         error = null
         if (items.isNotEmpty()) {
             playback = Player.STATE_READY
@@ -160,6 +188,8 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
         return done()
     }
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        // A seek can be followed immediately by prepare/play for the same item.
+        if (playWhenReady && wantPlay && (pending || awaitingTrack)) return done()
         if (playWhenReady && playback == Player.STATE_ENDED) position = 0
         wantPlay = playWhenReady
         if (playWhenReady) {
@@ -170,17 +200,33 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
             // The last report is up to a second old: pause where we are now.
             position = currentPosition.coerceAtLeast(0)
             pending = false
+            cancelQueuedNext()
             engine.command("pause")
         }
         return done()
     }
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         if (mediaItemIndex !in items.indices) return done()
+        val previous = index
         val changed = index != mediaItemIndex
         index = mediaItemIndex
         position = positionMs.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0
         lastReportedPosition = position
-        if (changed) { if (wantPlay) startCurrent() else { awaitingTrack = false; pending = false } }
+        if (changed) {
+            val fromUri = items.getOrNull(previous)?.item?.mediaId
+            val direct = SpotifySkipPolicy.canUseQueuedNext(
+                previous, index, chunkEnd, position, wantPlay,
+                playback == Player.STATE_READY && sdk.deviceId != null && !sdk.paused && !sdk.busy,
+                queueStale, awaitingTrack || pending,
+            )
+            if (!wantPlay) {
+                cancelQueuedNext()
+                awaitingTrack = false
+                pending = false
+            } else if (direct && fromUri != null && fromUri == sdk.uri) {
+                advanceQueued(fromUri, items[index].item.mediaId)
+            } else startCurrent()
+        }
         // A track still on its way would arrive at the old place: ask again.
         else if (wantPlay && (awaitingTrack || pending)) startCurrent()
         // Not into whatever else the SDK still holds; play starts from here.
@@ -188,6 +234,8 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
         return done()
     }
     override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        timeline.clear()
+        cancelQueuedNext()
         engine.command("pause")
         items.clear()
         items.addAll(mediaItems.map { Entry(++uid, it) })
@@ -208,6 +256,7 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
      * which one it is.
      */
     private fun queueEdited(previous: Long?) {
+        timeline.clear()
         if (items.getOrNull(index)?.uid == previous) {
             queueStale = true
             return
@@ -255,6 +304,7 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
         return done()
     }
     private fun reorder(enabled: Boolean) {
+        timeline.clear()
         val current = items.getOrNull(index)
         if (enabled) {
             original = items.toList()
@@ -288,6 +338,8 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
         return done()
     }
     override fun handleStop(): ListenableFuture<*> {
+        cancelQueuedNext()
+        timeline.clear()
         wantPlay = false
         pending = false
         awaitingTrack = false
@@ -297,6 +349,7 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
         return done()
     }
     override fun handleRelease(): ListenableFuture<*> {
+        cancelQueuedNext()
         scope.cancel()
         engine.release()
         return done()

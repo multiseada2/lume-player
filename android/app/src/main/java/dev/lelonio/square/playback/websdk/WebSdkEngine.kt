@@ -163,6 +163,13 @@ class WebSdkEngine(private val context: android.content.Context) {
         // No tokens, URLs or server response bodies enter the logs.
         android.util.Log.w(TAG, "SDK error: $code")
     }
+    fun advanceQueued(current: String, target: String, dispatched: (Boolean) -> Unit) {
+        val view = webView ?: return dispatched(false)
+        view.evaluateJavascript(
+            "window.advanceQueued && window.advanceQueued(${JSONObject.quote(current)},${JSONObject.quote(target)})",
+        ) { dispatched(it == "true") }
+    }
+
     fun command(name: String, position: Long = 0) {
         webView?.evaluateJavascript("window.command(${JSONObject.quote(name)},$position)", null)
     }

@@ -718,7 +718,7 @@ fun PlayerScreen(
     val material = PanelMaterial.resolve(profile, android.os.Build.VERSION.SDK_INT)
     val panelProgress by animateFloatAsState(
         targetValue = if (panelOpen) 1f else 0f,
-        animationSpec = tween(320),
+        animationSpec = tween(if (material == PanelMaterial.Film) 200 else 320),
         label = "panelProgress",
     )
     val density = LocalDensity.current
@@ -1202,7 +1202,12 @@ fun PlayerScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .drawBehind { drawRect(Color.Black.copy(alpha = panelProgress * material.dim)) },
+                        .graphicsLayer {
+                            // One solid rectangle. Modulate it directly instead of redrawing the backdrop.
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = panelProgress * material.dim
+                        }
+                        .background(Color.Black),
                 )
             }
 
@@ -1408,8 +1413,11 @@ fun PlayerScreen(
                         // eighty made the two look like separate events instead
                         // of one dissolve.
                         val toClip = panel == PlayerPanel.NONE
+                        // A static cover already sits behind the panel. In film mode the
+                        // stage's own fade is enough, without a second full-size alpha layer.
+                        val simpleStage = material == PanelMaterial.Film && !videoOn && canvas == null
                         val phase by animateFloatAsState(
-                            targetValue = if (coverShowing) 0f else 1f,
+                            targetValue = if (coverShowing && !simpleStage) 0f else 1f,
                             animationSpec = tween(
                                 if (toClip) CLIP_FADE_MS else STAGE_FADE_MS * 2,
                             ),
@@ -1528,7 +1536,7 @@ fun PlayerScreen(
                                     fadeOut(tween(STAGE_FADE_MS)) using null
                             },
                             label = "stage",
-                            modifier = Modifier
+                            modifier = if (simpleStage) Modifier.fillMaxSize() else Modifier
                                 .fillMaxSize()
                                 .graphicsLayer { alpha = ((phase - 0.5f) * 2f).coerceIn(0f, 1f) },
                         ) { stage ->

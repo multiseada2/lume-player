@@ -1,5 +1,8 @@
 package dev.lelonio.square.playback.soloist
 
+import dev.lelonio.square.playback.QueueProjection
+import dev.lelonio.square.playback.SpotifySkipPolicy
+
 import android.content.Context
 import android.os.Bundle
 import android.os.Looper
@@ -553,6 +556,7 @@ class SoloistPlayer(
     private fun showing(): List<MediaItem> = local ?: skipping?.items ?: soloistItems()
 
     private fun remember(items: List<MediaItem>) {
+        windowCache.clear()
         items.forEach { if (!it.mediaMetadata.title.isNullOrEmpty()) known[it.mediaId] = it.mediaMetadata }
         // The name of where they came from, for the player's title: kept by
         // song and by context, since what Soloist reports carries neither.
@@ -591,6 +595,7 @@ class SoloistPlayer(
                 runCatching { dev.lelonio.square.data.Catalog.playlistName(context) }.getOrNull()
             }?.takeIf { it.isNotBlank() } ?: return@launch
             labels[context] = name
+            windowCache.clear()
             invalidateState()
         }
     }
@@ -607,6 +612,7 @@ class SoloistPlayer(
             val read = withContext(Dispatchers.IO) {
                 runCatching { dev.lelonio.square.data.Catalog.tracks(missing) }.getOrDefault(emptyList())
             }
+            windowCache.clear()
             read.forEach { track ->
                 known[track.uri] = MediaMetadata.Builder()
                     .setTitle(track.name)
@@ -630,12 +636,49 @@ class SoloistPlayer(
     /** The state the player shows: Soloist's, or the one before a dissolve still heard. */
     private fun shown(): SoloistEngine.State = frozen ?: state
 
+    // Position, buffering and volume are not changes to the track window.
+    private data class Window(
+        val previous: List<SoloistEngine.QueueEntry>,
+        val song: SoloistEngine.Song,
+        val upcoming: List<SoloistEngine.QueueEntry>,
+        val context: String?,
+    )
+    private val windowCache = QueueProjection<Window, MediaItem>()
+    private var timelineSource: List<MediaItem>? = null
+    private var timelineLocal = false
+    private var timelineData = emptyList<MediaItemData>()
+
     private fun soloistItems(): List<MediaItem> {
         val state = shown()
         val song = state.song ?: return emptyList()
-        return state.previous.reversed().map { item(it.song, it.source, state.contextUri) } +
-            item(song, "context", state.contextUri) +
-            state.upcoming.take(MAX_UPCOMING).map { item(it.song, it.source, state.contextUri) }
+        fun buildWindow() = buildList {
+            for (entry in state.previous.asReversed()) add(item(entry.song, entry.source, state.contextUri))
+            add(item(song, "context", state.contextUri))
+            for (i in 0 until minOf(MAX_UPCOMING, state.upcoming.size)) {
+                val entry = state.upcoming[i]
+                add(item(entry.song, entry.source, state.contextUri))
+            }
+        }
+        // Smart recommendations also depend on async playlist membership and hand edits.
+        if (smartShown()) return buildWindow()
+        return windowCache.get(Window(state.previous, song, state.upcoming, state.contextUri), ::buildWindow)
+    }
+
+    private fun timeline(items: List<MediaItem>): List<MediaItemData> {
+        val localQueue = local != null
+        if (timelineSource === items && timelineLocal == localQueue) return timelineData
+        val prefix = if (localQueue) "l" else "s"
+        timelineData = items.mapIndexed { i, item ->
+            val duration = item.mediaMetadata.durationMs ?: C.TIME_UNSET
+            // The index distinguishes even consecutive copies of the same song.
+            MediaItemData.Builder("$prefix$i:${item.mediaId}").setMediaItem(item)
+                .setDurationUs(if (duration == C.TIME_UNSET) C.TIME_UNSET else duration * 1_000)
+                .setIsSeekable(true)
+                .build()
+        }
+        timelineSource = items
+        timelineLocal = localQueue
+        return timelineData
     }
 
     private fun currentIndex(): Int = if (local != null) localIndex else skipping?.index ?: shown().previous.size
@@ -847,16 +890,7 @@ class SoloistPlayer(
                 .setDeviceVolume(volume.coerceIn(0, REMOTE_STEPS))
         }
         if (items.isEmpty()) return builder.setPlaybackState(Player.STATE_IDLE).build()
-        val uids = mutableSetOf<String>()
-        builder.setPlaylist(items.mapIndexed { i, item ->
-            var uid = "${if (local != null) "l" else "s"}$i:${item.mediaId}"
-            while (!uids.add(uid)) uid += "'"
-            val duration = item.mediaMetadata.durationMs ?: C.TIME_UNSET
-            MediaItemData.Builder(uid).setMediaItem(item)
-                .setDurationUs(if (duration == C.TIME_UNSET) C.TIME_UNSET else duration * 1_000)
-                .setIsSeekable(true)
-                .build()
-        }).setCurrentMediaItemIndex(index.coerceIn(items.indices))
+        builder.setPlaylist(timeline(items)).setCurrentMediaItemIndex(index.coerceIn(items.indices))
         builder.setPlaybackState(if (buffering) Player.STATE_BUFFERING else Player.STATE_READY)
         // A paused song sent to another place: said as a jump, or the screen,
         // which hears of the time only while it plays, kept the old one.
@@ -983,7 +1017,7 @@ class SoloistPlayer(
         // as its last: the first at once, the next ones gathered for a moment.
         SoloistEngine.supersedePlays()
         sendJob?.cancel()
-        val gather = (lastSendAt + SEND_GATHER_MS - now).coerceIn(0L, SEND_GATHER_MS)
+        val gather = SpotifySkipPolicy.gatherMs(now, lastSendAt)
         lastSendAt = now + gather
         sendJob = scope.launch(Dispatchers.IO) {
             if (gather > 0) kotlinx.coroutines.delay(gather)
@@ -1265,7 +1299,7 @@ class SoloistPlayer(
         }
         skipJob?.cancel()
         skipJob = scope.launch {
-            kotlinx.coroutines.delay(SKIP_GATHER_MS)
+            kotlinx.coroutines.delay(SpotifySkipPolicy.BURST_MS)
             dispatchSkip(base, offset, first = false)
         }
     }
@@ -2135,12 +2169,6 @@ class SoloistPlayer(
 
         /** How long a skip is shown ahead of Soloist; see [skipping]. */
         private const val SKIP_SHOWN_MS = 10_000L
-
-        /** How long the taps of a run of skips are gathered before the last is sent. */
-        private const val SKIP_GATHER_MS = 250L
-
-        /** How long plays picked one after another are gathered; see [send]. */
-        private const val SEND_GATHER_MS = 300L
 
         /** How long a song asked for is shown waiting for its music at most; see [awaitingSong]. */
         private const val AWAIT_MAX_MS = 15_000L

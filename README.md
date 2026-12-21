@@ -5,22 +5,24 @@
 
 Player de música para Android com cores da capa, Spectrum, letras, fila e efeitos de áudio.
 
-**[Baixar o APK para ARM64](https://github.com/multiseada2/lume-player/releases/download/v4.0.0-square04/Lume-4.0.0-square04-arm64.apk)** · [Notas da versão](https://github.com/multiseada2/lume-player/releases/tag/v4.0.0-square04) · [Código Android](android/)
+**[Baixar o APK para ARM64](https://github.com/multiseada2/lume-player/releases/download/v4.0.0-square05/Lume-4.0.0-square05-arm64.apk)** · [Notas da versão](https://github.com/multiseada2/lume-player/releases/tag/v4.0.0-square05) · [Código Android](android/)
 
-Android 8+ · 4.0.0-square04 · Versão oficial do projeto
+Android 8+ · 4.0.0-square05 · Versão oficial do projeto
 </div>
 
 ## Dentro do Lume
 
 <p align="center">
 <img width="31%" src="docs/lume/square04-retorno.png" alt="YouTube Music com o mini player restaurado">
-<img width="31%" src="docs/lume/square04-tela.png" alt="Player com Spectrum e cores da capa">
+<img width="31%" src="docs/lume/square05-fila.png" alt="Fila do YouTube Music após dois avanços seguidos">
 <img width="31%" src="docs/lume/square04-spotify.png" alt="Spotify sem a fila do YouTube Music">
 </p>
 
-O player acompanha as cores do álbum. Toque na faixa do mini player para abrir a capa ou use a barra inferior para acompanhar a letra, organizar a fila e ajustar os efeitos. As capturas acima são da edição Android em execução.
+O player acompanha as cores do álbum. Toque na faixa do mini player para abrir a capa ou use a barra inferior para acompanhar a letra, organizar a fila e ajustar os efeitos. A captura da fila é da square05 e as demais são da square04.
 
 Cada serviço guarda sua fila e posição. Quando você volta ao YouTube Music, pode retomar a faixa de onde parou. O Media3 também pode carregar o início da próxima música em memória, conforme os recursos disponíveis.
+
+Na square05, o player reaproveita os dados da fila e simplifica a transição entre a capa e os painéis. No Spotify, o player web verifica se pode avançar pela fila já carregada.
 
 ### Desempenho e vidro
 

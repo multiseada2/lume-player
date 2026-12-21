@@ -31,4 +31,11 @@ assert.equal(advance('a', 'b'), true);
 assert.equal(calls, 1);
 context.player.nextTrack = () => { throw Error('device unavailable'); };
 assert.equal(advance('a', 'b'), false);
-console.log('Web SDK next-track dispatch checks passed.');
+let rejected;
+context.event = (name, data) => { rejected = [name, data.attempt]; };
+context.player.nextTrack = () => Promise.reject(Error('unavailable'));
+assert.equal(advance('a', 'b', 42), true);
+setImmediate(() => {
+  assert.deepEqual(rejected, ['advanceRejected', 42]);
+  console.log('Web SDK next-track dispatch and rejection checks passed.');
+});

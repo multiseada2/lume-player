@@ -54,14 +54,11 @@ class PlaybackStore(context: Context, private val source: dev.lelonio.square.bac
         // of which is ever seen again.
         // Trimming a shuffled queue would invalidate the permutation, so the
         // cap only applies when there is no order to keep consistent.
-        val trimmed = if (state.shuffleOrder != null || state.tracks.size <= MAX_TRACKS) {
-            state
-        } else {
-            state.copy(
-                tracks = state.tracks.take(MAX_TRACKS),
-                index = state.index.coerceIn(0, MAX_TRACKS - 1),
-            )
-        }
+        val window = playbackWindow(state.tracks.size, state.index, state.shuffleOrder != null)
+        val trimmed = if (window.count() == state.tracks.size) state else state.copy(
+            tracks = state.tracks.subList(window.first, window.last + 1),
+            index = state.index - window.first,
+        )
         prefs.edit()
             .putString(key, json.encodeToString(SavedPlayback.serializer(), trimmed))
             .apply()
@@ -85,6 +82,13 @@ class PlaybackStore(context: Context, private val source: dev.lelonio.square.bac
     private companion object {
         const val FILE_NAME = "square_playback"
         const val KEY_STATE = "state"
-        const val MAX_TRACKS = 200
     }
+}
+
+/** Absolute indices. Preserve the active occurrence even when URIs repeat. */
+internal fun playbackWindow(size: Int, current: Int, shuffled: Boolean = false): IntRange {
+    val limit = 200
+    if (shuffled || size <= limit) return 0 until size
+    val start = (current - limit / 2).coerceIn(0, size - limit)
+    return start until start + limit
 }

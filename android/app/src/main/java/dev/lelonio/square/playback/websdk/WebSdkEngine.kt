@@ -117,6 +117,13 @@ class WebSdkEngine(private val context: android.content.Context) {
     private fun receive(raw: String, probeOnly: Boolean) {
         val event = runCatching { JSONObject(raw) }.getOrNull() ?: return
         when (event.optString("type")) {
+            "advanceRejected" -> {
+                if (event.optLong("attempt", -1) == advanceId) {
+                    val fallback = onRejected
+                    cancelAdvance()
+                    fallback?.invoke()
+                }
+            }
             "capable" -> {
                 android.util.Log.i(TAG, "WebView supports EME")
                 if (probeOnly) {
@@ -163,11 +170,21 @@ class WebSdkEngine(private val context: android.content.Context) {
         // No tokens, URLs or server response bodies enter the logs.
         android.util.Log.w(TAG, "SDK error: $code")
     }
+    private var advanceId = 0L
+    private var onRejected: (() -> Unit)? = null
+
+    fun cancelAdvance() {
+        advanceId++
+        onRejected = null
+    }
+
     fun advanceQueued(current: String, target: String, dispatched: (Boolean) -> Unit) {
         val view = webView ?: return dispatched(false)
+        val attempt = ++advanceId
+        onRejected = { dispatched(false) }
         view.evaluateJavascript(
-            "window.advanceQueued && window.advanceQueued(${JSONObject.quote(current)},${JSONObject.quote(target)})",
-        ) { dispatched(it == "true") }
+            "window.advanceQueued && window.advanceQueued(${JSONObject.quote(current)},${JSONObject.quote(target)},$attempt)",
+        ) { if (advanceId == attempt) dispatched(it == "true") }
     }
 
     fun command(name: String, position: Long = 0) {
@@ -233,6 +250,7 @@ class WebSdkEngine(private val context: android.content.Context) {
         update(WebSdkState())
     }
     private fun stopWebView() {
+        cancelAdvance()
         dev.lelonio.square.data.RemoteConnect.unregisterSdkDevice(registeredDeviceId)
         registeredDeviceId = null
         revision++

@@ -779,4 +779,22 @@
     <string name="lume_web_search">サイトで検索 ↗</string>
     <string name="lume_no_browser">ブラウザがありません</string>
     <string name="lume_cover_auto">自動 · Canvas、次にApple Music</string>
+    <string name="connect_device_restricted">Spotify はこのデバイスの Web API による操作を制限しています。</string>
+    <string name="normalisation">音量の均一化</string>
+    <string name="normalisation_off">オフ（原音のまま）</string>
+    <string name="normalisation_quiet">小さめ</string>
+    <string name="normalisation_normal">標準（Spotify）</string>
+    <string name="normalisation_loud">大きめ</string>
+    <string name="normalisation_louder">さらに大きく</string>
+    <string name="normalisation_note">両方のプレーヤーで曲の音量をそろえます。高音量ではリミッターがピークを抑えます。</string>
+    <string name="glass_ios27">iOS 27 ガラス</string>
+    <string name="glass_frost">すりガラス</string>
+    <string name="pages_from_cover">カバーからページを開く</string>
+    <string name="pages_from_cover_note">オフにすると従来のスライド表示になり、古い端末の描画負荷が減ります。</string>
+    <string name="stream_downloaded">ダウンロードした曲を再生中</string>
+    <string name="soloist_launch_failed">Lume で Soloist を起動できませんでした。もう一度お試しください。</string>
+    <string name="wrapped_title">あなたの Wrapped %1$d</string>
+    <string name="wrapped_subtitle">Spotify での一年を振り返ろう。</string>
+    <string name="wrapped_go">始めよう！</string>
+    <string name="wrapped_for_you">よく聴いた曲</string>
 </resources>

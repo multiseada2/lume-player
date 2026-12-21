@@ -111,6 +111,8 @@ object SessionKeeper {
                     android.util.Log.i(TAG, "reconnecting ($why, try ${attempt + 1})")
                     withContext(Dispatchers.IO) { runCatching { NativeBridge.reconnect() } }
                 }
+                if (!wanted() || OfflineMode.reason.value == OfflineMode.Reason.MANUAL ||
+                    engine !== this@SessionKeeper.engine) return@launch
                 if (live()) {
                     android.util.Log.i(TAG, "session back")
                     OfflineMode.setNoSession(false)

@@ -1055,6 +1055,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun controlConnectDevice(deviceId: String, control: ConnectControl) = viewModelScope.launch {
+        if (container.preferences.backend.value != BackendId.SPOTIFY) return@launch
         val state = _devices.value
         if (state.loading || state.switchingTo != null || !container.webApi.isReady ||
             state.devices.none { it.id == deviceId && it.isActive && it.canControlViaWebApi }
@@ -1209,6 +1210,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ?.takeIf { dev.lelonio.square.playback.soloist.SoloistEngine.isEnabled(getApplication()) }
 
     private suspend fun switchTo(chosen: String, positionMs: Long) {
+        if (container.preferences.backend.value != BackendId.SPOTIFY) return
         val devices = dev.lelonio.square.data.RemoteConnect.devices.value
         android.util.Log.i(TAG, "device chosen: $chosen, ${devices.size} known")
         // With Soloist as this phone's player, this phone *is* a Connect device
@@ -2384,6 +2386,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // The month in music is the one of the source in use.
         viewModelScope.launch {
             container.preferences.backend.collect { backend ->
+                if (backend != BackendId.SPOTIFY) {
+                    devicesJob?.cancel()
+                    webDevices = emptyList()
+                    _devices.value = _devices.value.copy(open = false, devices = emptyList(), switchingTo = null, loading = false)
+                }
                 container.listeningStore.show(
                     when (backend) {
                         BackendId.SPOTIFY -> dev.lelonio.square.data.ListeningStore.Source.SPOTIFY
@@ -5234,6 +5241,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private var indexJob: Job? = null
+
+    fun refreshLocalIndex() {
+        indexJob?.cancel()
+        if (!LocalLibrary.granted(getApplication())) deviceFiles = emptyList()
+        val open = _playlist.value
+        if (open.uri == LocalLibrary.CONTEXT_URI) {
+            onLocalPermissionAnswered()
+        } else if (deviceFiles.isNotEmpty()) {
+            indexJob = viewModelScope.launch {
+                deviceFiles = LocalLibrary.tracks(getApplication())
+            }
+        }
+    }
+
     private fun openLocalFiles(playlist: CatalogPlaylist) {
         playlistJob?.cancel()
         val base = PlaylistState(
@@ -5248,11 +5270,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         playlistJob = viewModelScope.launch {
             val granted = LocalLibrary.granted(getApplication())
             val tracks = if (granted) LocalLibrary.tracks(getApplication()) else emptyList()
+            deviceFiles = tracks
             publishPlaylist(
                 base.copy(
                     tracks = tracks,
                     loading = false,
-                    needsPermission = !granted,
+                    needsPermission = !LocalLibrary.granted(getApplication()),
                 ),
             )
         }

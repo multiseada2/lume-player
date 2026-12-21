@@ -781,4 +781,20 @@
     <string name="lume_web_search">在网站上搜索 ↗</string>
     <string name="lume_no_browser">没有可用的浏览器</string>
     <string name="lume_cover_auto">自动 · 先使用 Canvas，再使用 Apple Music</string>
+    <string name="connect_device_restricted">Spotify 限制了通过 Web API 控制此设备。</string>
+    <string name="normalisation">音量标准化</string>
+    <string name="normalisation_off">关闭，保留原始音量</string>
+    <string name="normalisation_quiet">低</string>
+    <string name="normalisation_normal">标准 (Spotify)</string>
+    <string name="normalisation_loud">高</string>
+    <string name="normalisation_louder">更高</string>
+    <string name="normalisation_note">在两个播放器中统一歌曲音量。音量较高时使用限幅器抑制峰值。</string>
+    <string name="pages_from_cover">从封面展开页面</string>
+    <string name="pages_from_cover_note">关闭后页面将滑入，可降低旧手机的绘制负担。</string>
+    <string name="stream_downloaded">正在播放下载的文件</string>
+    <string name="soloist_launch_failed">Lume 无法启动 Soloist，请重试。</string>
+    <string name="wrapped_title">你的 Wrapped %1$d</string>
+    <string name="wrapped_subtitle">重温你在 Spotify 的这一年。</string>
+    <string name="wrapped_go">开始吧！</string>
+    <string name="wrapped_for_you">你的热门歌曲</string>
 </resources>

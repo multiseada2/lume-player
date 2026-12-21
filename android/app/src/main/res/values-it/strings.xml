@@ -790,4 +790,14 @@
     <string name="lume_no_browser">Nessun browser disponibile</string>
     <string name="lume_cover_auto">Automatico · Canvas, poi Apple Music</string>
     <string name="app_name">Lume</string>
+    <string name="connect_device_restricted">Spotify limita il controllo di questo dispositivo tramite Web API.</string>
+    <string name="autoplay">Riproduzione automatica</string>
+    <string name="autoplay_infinite_title">Riproduzione continua</string>
+    <string name="autoplay_infinite_summary">Riproduci brani simili alla fine della coda</string>
+    <string name="trim_silence">Taglia il silenzio</string>
+    <string name="trim_silence_summary">Salta il silenzio finale durante la dissolvenza incrociata</string>
+    <string name="mood_mixes">Mix per stato d’animo</string>
+    <string name="pages_from_cover">Apri le pagine dalla copertina</string>
+    <string name="pages_from_cover_note">Se disattivato, le pagine scorrono come prima per ridurre il carico sui telefoni meno recenti.</string>
+    <string name="soloist_launch_failed">Lume non ha potuto avviare Soloist. Riprova.</string>
 </resources>

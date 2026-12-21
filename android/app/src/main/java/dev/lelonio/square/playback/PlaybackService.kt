@@ -470,6 +470,7 @@ class PlaybackService : MediaLibraryService() {
         SessionKeeper.engine = SessionKeeper.Engine(running = { engineStarted }, start = { connectEngine() })
         container = application as dev.lelonio.square.SquareApplication
         owner = container.preferences.backend.value
+        dev.lelonio.square.data.RemoteConnect.selectCatalog(owner)
         playbackStore = PlaybackStore(this, owner)
         // The container's own store, not one of this service's making. Two
         // instances mean two refresh locks, so the screen and the engine could
@@ -1476,7 +1477,7 @@ class PlaybackService : MediaLibraryService() {
             engineChange?.cancel()
             pendingWebPlayback = null
             runCatching { player.pause() }
-            dev.lelonio.square.data.RemoteConnect.clear()
+            dev.lelonio.square.data.RemoteConnect.selectCatalog(selected)
             dev.lelonio.square.backend.spotify.SpotifyVideoMode.reset()
             reverbJob?.cancel()
         }
@@ -2473,7 +2474,8 @@ class PlaybackService : MediaLibraryService() {
     private fun timelineSnapshot(): SavedPlayback? {
         val count = player.mediaItemCount
         if (count == 0) return emptySnapshot()
-        val tracks = (0 until count).map { index ->
+        val window = dev.lelonio.square.data.playbackWindow(count, player.currentMediaItemIndex)
+        val tracks = window.map { index ->
             val item = player.getMediaItemAt(index)
             val metadata = item.mediaMetadata
             CatalogTrack(
@@ -2489,13 +2491,14 @@ class PlaybackService : MediaLibraryService() {
                 artworkUrl = metadata.artworkUri?.toString(),
             )
         }
-        val currentTrack = tracks.getOrNull(player.currentMediaItemIndex)
+        val relativeIndex = player.currentMediaItemIndex - window.first
+        val currentTrack = tracks.getOrNull(relativeIndex)
         if (currentTrack != null && currentTrack.name.isBlank()) return null
         val extras = player.currentMediaItem?.mediaMetadata?.extras
         return SavedPlayback(
             tracks = tracks,
             shuffleOrder = null,
-            index = player.currentMediaItemIndex,
+            index = relativeIndex,
             positionMs = player.currentPosition.coerceAtLeast(0),
             repeatMode = player.repeatMode,
             contextUri = extras?.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_URI),
@@ -2754,10 +2757,10 @@ class PlaybackService : MediaLibraryService() {
         session = null
         // Only if there is an engine to stop. Reaching for the Spotify backend
         // here would otherwise build its audio sink just to release it.
-        if (librespot != null) {
-            NativeBridge.shutdown()
-            audioOutput.release()
-        }
+        val parked = parkedSpotify
+        parkedSpotify = null
+        if (parked != null && parked !== player) runCatching { parked.release() }
+        if (librespot != null || parked != null) audioOutput.release()
         super.onDestroy()
     }
 

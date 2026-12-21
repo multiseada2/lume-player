@@ -1,5 +1,8 @@
 package dev.lelonio.square.ui.player
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import dev.lelonio.square.ui.components.GlassChoiceMenu
 import dev.lelonio.square.ui.components.copyFrame
 import androidx.compose.animation.AnimatedContent
@@ -718,7 +721,7 @@ fun PlayerScreen(
     val material = PanelMaterial.resolve(profile, android.os.Build.VERSION.SDK_INT)
     val panelProgress by animateFloatAsState(
         targetValue = if (panelOpen) 1f else 0f,
-        animationSpec = tween(if (material == PanelMaterial.Film) 200 else 320),
+        animationSpec = tween(if (material == PanelMaterial.Film) 160 else 320),
         label = "panelProgress",
     )
     val density = LocalDensity.current
@@ -3037,7 +3040,7 @@ private fun GlassButton(
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    RoundGlassButton(backdrop = backdrop, size = 44.dp, onClick = onClick) { content() }
+    RoundGlassButton(backdrop = backdrop, size = 48.dp, onClick = onClick) { content() }
 }
 
 /** A control that opened the panel currently showing is coloured, not just lit. */
@@ -3300,6 +3303,7 @@ private fun LyricsStage(
 
             lyrics == null -> Text(
                 stringResource(R.string.no_lyrics),
+                modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyMedium,
                 color = GlassInkDim,
             )
@@ -3599,10 +3603,10 @@ private fun SongCard(
                     PhosphorIcons.Regular.Shuffle,
                     stringResource(if (state.smartShuffle) R.string.smart_shuffle else R.string.shuffle_play),
                     state.shuffleEnabled,
-                    36.dp * k,
+                    48.dp * k,
                     onToggleShuffle,
                 )
-                CardButton(PhosphorIcons.Fill.SkipBack, stringResource(R.string.previous), 40.dp * k, state.hasPrevious || state.hasItem, onPrevious)
+                CardButton(PhosphorIcons.Fill.SkipBack, stringResource(R.string.previous), 48.dp * k, state.hasPrevious || state.hasItem, onPrevious)
                 CardButton(
                     if (state.wantsPlay) PhosphorIcons.Fill.Pause else PhosphorIcons.Fill.Play,
                     stringResource(if (state.wantsPlay) R.string.pause else R.string.play),
@@ -3610,12 +3614,12 @@ private fun SongCard(
                     true,
                     onTogglePlay,
                 )
-                CardButton(PhosphorIcons.Fill.SkipForward, stringResource(R.string.next), 40.dp * k, state.hasNext, onNext)
+                CardButton(PhosphorIcons.Fill.SkipForward, stringResource(R.string.next), 48.dp * k, state.hasNext, onNext)
                 CardToggle(
                     if (state.repeatMode == Player.REPEAT_MODE_ONE) PhosphorIcons.Regular.RepeatOnce else PhosphorIcons.Regular.Repeat,
                     stringResource(R.string.repeat),
                     state.repeatMode != Player.REPEAT_MODE_OFF,
-                    36.dp * k,
+                    48.dp * k,
                     onCycleRepeat,
                 )
             }
@@ -3653,7 +3657,7 @@ private fun SongCard(
 }
 
 /** How wide the sleeve's five controls are at full size, with room between them. */
-private val CARD_CONTROLS_WIDTH = 272.dp
+private val CARD_CONTROLS_WIDTH = 248.dp
 
 /** Shuffle or repeat over the sleeve: a bare glyph, full white when on. */
 @Composable
@@ -3668,7 +3672,8 @@ private fun CardToggle(
         Modifier
             .size(size)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .semantics { selected = active }
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -3693,7 +3698,7 @@ private fun CardButton(
         Modifier
             .size(size)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.35f))
+            .background(Color.Black.copy(alpha = 0.45f))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

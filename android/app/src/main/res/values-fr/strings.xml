@@ -813,6 +813,10 @@
     <string name="lume_web_search">Rechercher sur le site ↗</string>
     <string name="lume_no_browser">Aucun navigateur disponible</string>
     <string name="lume_cover_auto">Automatique · Canvas puis Apple Music</string>
+    <string name="connect_device_restricted">Spotify limite le contrôle de cet appareil via Web API.</string>
+    <string name="pages_from_cover">Ouvrir les pages depuis leur couverture</string>
+    <string name="pages_from_cover_note">Si cette option est désactivée, les pages glissent pour alléger le rendu sur les anciens téléphones.</string>
+    <string name="soloist_launch_failed">Lume n’a pas pu lancer Soloist. Réessayez.</string>
 </resources>
                 
 

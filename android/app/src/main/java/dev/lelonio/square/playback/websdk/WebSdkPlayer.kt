@@ -37,6 +37,7 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
     private var nextTimeout: Job? = null
 
     private fun cancelQueuedNext() {
+        engine.cancelAdvance()
         nextTimeout?.cancel()
         nextTimeout = null
     }
@@ -49,6 +50,7 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
             if (awaitingTrack && wantPlay) startCurrent()
         }
         nextTimeout = timeout
+        dev.lelonio.square.playback.playbackMark("web/dispatch")
         engine.advanceQueued(previous, target) { sent ->
             if (!sent && nextTimeout === timeout && wantPlay && awaitingTrack) startCurrent()
         }
@@ -105,7 +107,10 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
                                 // Paused while the track was still on its way:
                                 // its arrival does not undo that.
                                 cancelQueuedNext()
-                                if (wantPlay) awaitingTrack = false
+                                if (wantPlay) {
+                                    dev.lelonio.square.playback.playbackMark("web/confirmed")
+                                    awaitingTrack = false
+                                }
                                 else { engine.command("pause"); playback = Player.STATE_READY }
                             }
                             if (!awaitingTrack && playback != Player.STATE_ENDED) {
@@ -172,6 +177,7 @@ class WebSdkPlayer(private val context: Context, looper: Looper) : SimpleBasePla
             awaitingTrack = true
             queueStale = false
             chunkEnd = if (repeat == Player.REPEAT_MODE_ONE) index + 1 else (index + 100).coerceAtMost(items.size)
+            dev.lelonio.square.playback.playbackMark("web/sendQueue")
             engine.play(items[index].item.mediaId,
                 items.subList(index + 1, chunkEnd).map { it.item.mediaId }, position)
         }

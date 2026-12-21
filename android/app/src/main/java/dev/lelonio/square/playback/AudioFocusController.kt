@@ -74,7 +74,7 @@ class AudioFocusController(
             // A deliberate disconnect: do not resume when focus comes back.
             pausedByFocusLoss = false
             android.util.Log.i("SquareFocus", "headphones gone: paused")
-            noisyAt = System.currentTimeMillis()
+            noisyAt = android.os.SystemClock.elapsedRealtime()
             onPause()
         }
     }
@@ -92,7 +92,8 @@ class AudioFocusController(
         override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) {
             val at = noisyAt
             if (at == 0L || !holdsFocus) return
-            if (System.currentTimeMillis() - at > HEADPHONES_BACK_MS) {
+            if (inCall()) { noisyAt = 0L; return }
+            if (android.os.SystemClock.elapsedRealtime() - at > HEADPHONES_BACK_MS) {
                 noisyAt = 0L
                 return
             }
@@ -137,6 +138,7 @@ class AudioFocusController(
     }
 
     private fun onFocusChange(change: Int) {
+        if (change < 0) noisyAt = 0L
         when (change) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 // A notification that asked for the whole output and gave it

@@ -1,5 +1,6 @@
 package dev.lelonio.square.ui
 
+import kotlinx.coroutines.isActive
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -543,6 +544,9 @@ fun SquareApp(
         }
     }
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshLocalIndex()
+    }
     val reorderingUri by viewModel.reordering.collectAsStateWithLifecycle()
     val reorderingPinned by viewModel.reorderingPinned.collectAsStateWithLifecycle()
     val takenOut by viewModel.takenOut.collectAsStateWithLifecycle()
@@ -1288,7 +1292,8 @@ fun SquareApp(
     val credits by viewModel.credits.collectAsStateWithLifecycle()
     val creditsLoading by viewModel.creditsLoading.collectAsStateWithLifecycle()
 
-    var lyrics by remember { mutableStateOf<Lyrics?>(null) }
+    val playingUri by rememberUpdatedState(playback.mediaId)
+    var lyrics by remember(backend, playback.mediaId) { mutableStateOf<Lyrics?>(null) }
 
     /**
      * The track [lyrics] is the answer for.
@@ -1299,7 +1304,7 @@ fun SquareApp(
      * enough for the panel to say a song has no words before anybody has asked.
      * Naming the track the answer belongs to leaves no such moment.
      */
-    var lyricsFor by remember { mutableStateOf<String?>(null) }
+    var lyricsFor by remember(backend, playback.mediaId) { mutableStateOf<String?>(null) }
 
     // One small question per track: is this one saved? The player draws a heart
     // from the answer, and there is no other way to know without reading the
@@ -1308,7 +1313,7 @@ fun SquareApp(
 
     // Fetched per track. Most of the catalogue has none, so a null result is an
     // ordinary answer that shows an empty state rather than an error.
-    LaunchedEffect(playback.mediaId, playback.title, playback.artist) {
+    LaunchedEffect(backend, playback.mediaId, playback.title, playback.artist) {
         val uri = playback.mediaId
         if (uri == null) {
             lyrics = null
@@ -1342,7 +1347,7 @@ fun SquareApp(
 
         if (playback.mediaId != uri && localState.value.mediaId != uri) return@LaunchedEffect
 
-        lyrics = runCatching {
+        val resolved = runCatching {
             (context.applicationContext as dev.lelonio.square.SquareApplication)
                 .activeBackend
                 .lyrics(
@@ -1353,18 +1358,13 @@ fun SquareApp(
                 )
         }.getOrNull()
 
-        // Only if this is still the song being played. Dismiss the spinner by assigning lyricsFor.
-        if (playback.mediaId == uri || localState.value.mediaId == uri) {
-            lyricsFor = uri
-        } else {
-            lyrics = null
-        }
+        if (!kotlinx.coroutines.currentCoroutineContext().isActive || playingUri != uri ||
+            preferences.backend.value != backend) return@LaunchedEffect
+        if (resolved != null || lyrics == null) lyrics = resolved
+        lyricsFor = uri
     }
 
-    // Better words found after a song was shown some: word-timed lyrics from a
-    // source further down the order. Swapped in if that song is still on.
-    val playingUri by rememberUpdatedState(playback.mediaId)
-    LaunchedEffect(Unit) {
+    LaunchedEffect(backend, playback.mediaId) {
         dev.lelonio.square.backend.lyrics.LyricsLibrary.upgrades.collect { (uri, better) ->
             if (uri == playingUri) {
                 lyrics = better
@@ -1465,6 +1465,7 @@ fun SquareApp(
                 positionMs = positionMs,
                 onTogglePlay = { player.togglePlay() },
                 onNext = {
+                    dev.lelonio.square.playback.playbackMark("next/input")
                     if (spotifyVideoOn) {
                         dev.lelonio.square.backend.spotify.SpotifyVideoMode.skip(forward = true)
                     } else {
@@ -2790,6 +2791,7 @@ fun SquareApp(
                                     }
                                 },
                                 onNext = {
+                                    dev.lelonio.square.playback.playbackMark("next/input")
                                     if (remote != null) onRemote(RemoteConnect::next)
                                     else player?.seekToNextMediaItem()
                                 },
@@ -3584,6 +3586,7 @@ fun SquareApp(
                                     }
                                 },
                                 onNext = {
+                                    dev.lelonio.square.playback.playbackMark("next/input")
                                     if (remote != null) onRemote(RemoteConnect::next)
                                     // Skipping is about the song: a video has
                                     // nowhere of its own to go, and the queue

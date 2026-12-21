@@ -1,3 +1,7 @@
+## Lume 5.0.0 · Android 88
+
+Fila com janela móvel, isolamento de Connect, recuperação do SDK, controle de sessão, ajustes de vidro, letras, biblioteca e 359 traduções. Adicionados CI Android na raiz e verificação do certificado antes da publicação. Passaram 117 testes JVM, verificação JS, assembleDev e lintDev. Ver [notas](docs/lume/RELEASE.md) e [limites dos ensaios](android/docs/LUME5_PLAN.md).
+
 ## Android · 4.0.0-square05 · 20 de dezembro de 2026
 
 Revisão 87 para Android ARM64. Transição mais simples para a capa estática, reaproveitamento da fila nos players Spotify, avanço direto quando o SDK confirma a fila e intervalo menor entre comandos no Soloist. APK dev ARM64 assinado e instalado sobre a revisão 86. No emulador, a mediana por quadro entre Efeitos e Capa ficou em 69–81 ms, contra 150 ms na 86. Ainda há atrasos. Conferimos a fila e dois avanços seguidos no YouTube Music. Os 113 testes unitários e a verificação isolada de envio no player web passaram. Lint continua com 58 erros de tradução. A latência com conta Spotify, o áudio e o desempenho físico em aparelhos básicos e de 120 Hz seguem sem medição. [Notas e resultados](docs/lume/RELEASE.md).

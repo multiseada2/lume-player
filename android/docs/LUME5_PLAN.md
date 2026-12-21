@@ -1,5 +1,14 @@
 # Lume 5.0 · Auditoria e plano incremental para Android
 
+## Estado da entrega 5.0.0 · revisão 88
+
+O restante deste documento registra o diagnóstico da revisão 87. A implementação da 88 preserva pacote, IDs, dados e assinatura. Confira [notas e hash do APK](../../docs/lume/RELEASE.md).
+
+- A janela de persistência foi aplicada antes de materializar a timeline e ao salvar o estado. Repeti o ensaio JVM com as classes reais e preferências em memória. As faixas 200, 201 e 251 voltaram em 43 s com o índice correto. A permutação explícita reteve 300 itens. A leitura do Spotify ficou vazia. Isso não substitui matar o processo em telefone real.
+- Implementados o descarte de controladores atrasados, isolamento de Connect, liberação do motor estacionado, restrições de comandos e de retomada de fones e validação após reconexão. O teste JS cobre rejeição explícita do avanço. Há marcadores de diagnóstico para os comandos. A suíte passou com 117 testes. As 58 chaves de tradução deixaram de produzir erros. Revisão linguística humana pendente.
+- Emulador API 37 com renderização por software. A atualização da 87 para a primeira compilação 88 manteve a faixa em pausa de 6.373 para 6.379 ms. Dois avanços separados por 300 ms atualizaram a fila. A letra mudou ao avançar. Na compilação final, a troca YouTube → Spotify sem login → YouTube recuperou a sessão pausada. A faixa anterior entrou em reprodução. Em três rodadas de quatro alternâncias Capa/Efeitos com “Azul da Cor do Mar” pausada, gfxinfo registrou medianas de 73, 73 e 77 ms, p95 de 113, 101 e 101 ms e 73/82, 79/103 e 80/101 quadros atrasados. Música e condições diferentes da medição antiga impedem atribuir ganho de desempenho.
+- Permanecem abertos os critérios que exigem conta Spotify e dispositivo real, os 30 ensaios por motor, testes instrumentados de rotação e encerramento, perfis de consumo, navegação com TalkBack e fontes ampliadas, revisão de permissões e reindexação offline em hardware, revisão dos avisos e validação contínua do novo CI. O APK mantém a assinatura Android Debug da distribuição anterior.
+
 Base auditada [4.0.0-square05, revisão 87](https://github.com/multiseada2/lume-player/tree/8696a86428e7f3873939525e13fed6ae730a116d/android). O projeto ativo fica em `android/`. Os caminhos Kotlin abaixo partem de [app/src/main/java/dev/lelonio/square](../app/src/main/java/dev/lelonio/square). A pasta `app/` da raiz é legada.
 
 **Primeira entrega recomendada — preservar a faixa atual em filas com mais de 200 músicas.** A perda de identidade foi reproduzida no código da versão publicada. Ela independe de login, rede e taxa de atualização. A correção pode ser testada sem alterar o formato salvo.

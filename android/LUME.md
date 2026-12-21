@@ -1,8 +1,18 @@
-# Lume para Android · 4.0.0-square05
+# Lume para Android · 5.0.0
 
-Modificado de 15 a 20 de dezembro de 2026 a partir do Square 2.13.1 de Lelonio, commit 1c58579b0879006b020d82d74a65dea98718920e. O README original descreve o upstream. A edição Lume conserva as licenças e atribuições do projeto e de seus componentes. Consulte LICENSE e README.md.
+Adaptado em dezembro de 2026 a partir do Square 2.13.1 de Lelonio, commit 1c58579b0879006b020d82d74a65dea98718920e. O README original descreve o upstream. A edição Lume conserva as licenças e atribuições do projeto e de seus componentes. Consulte LICENSE e README.md.
 
 Este projeto experimental usa o pacote com.joao.lume.square para testar sem substituir o Lume instalado. Os dados das duas instalações ficam separados. A edição não consulta o instalador de atualizações do Square. O APK oficial do projeto utiliza a mesma assinatura Android Debug da revisão anterior.
+
+## Revisão 88
+
+Em filas sem permutação, a janela persistida de até 200 músicas acompanha a faixa atual. No player web, a rejeição assíncrona do avanço volta ao Android com o identificador do pedido. Respostas antigas não iniciam uma nova reprodução. O controle do Spotify Connect é desativado ao mudar para o YouTube Music.
+
+A ação de CI na raiz verifica o projeto em android/. Builds do CI não são destinados à distribuição. Antes de publicar, execute `./tools/check-distribution.ps1 -Apk caminho-do-apk` no PowerShell com ANDROID_HOME configurado. A chave Debug existente é necessária para atualizar instalações anteriores. Guarde-a fora do Git. O verificador exige o certificado conhecido da revisão 87. Não altere a assinatura sem testar uma migração.
+
+Em dispositivos compatíveis, capture um trace do sistema com as marcações do aplicativo. Procure por `Lume/next/input`, `Lume/web/dispatch`, `Lume/web/sendQueue`, `Lume/web/confirmed`, `Lume/soloist/dispatch` e `Lume/soloist/began`. Os eventos não incluem dados pessoais. A confirmação do motor não mede a chegada do som ao alto-falante. Veja o [plano e critérios de validação](docs/LUME5_PLAN.md).
+
+## Revisão 87
 
 A revisão 87 mantém a assinatura da revisão 86. No perfil Desempenho, a capa estática e os painéis usam uma transição de conteúdo sem uma segunda camada de opacidade. A película de fundo leva 200 ms. O player evita reposicionar o painel a cada quadro de abertura.
 
@@ -37,4 +47,4 @@ Controles de reprodução com centro claro tingido pela capa, título em destaqu
 
 ## Build
 
-Veja docs/DEVELOPMENT.md e app/build.gradle.kts. O build local usou JDK 17, SDK 37, NDK 28.2.13676358, CMake 3.22.1, Rust para aarch64-linux-android e cargo-ndk. Execute gradlew.bat :app:assembleDev :app:testDevUnitTest. A saída dev é de teste para arm64-v8a. A verificação :app:lintDev ainda falha. O uso de motores não oficiais pode sofrer interrupções ou restrições de conta.
+Veja docs/DEVELOPMENT.md e app/build.gradle.kts. O build local usou JDK 17, SDK 37, NDK 28.2.13676358, CMake 3.22.1, Rust para aarch64-linux-android e cargo-ndk. Execute gradlew.bat :app:assembleDev :app:testDevUnitTest. A saída dev é de teste para arm64-v8a. A verificação :app:lintDev passou na revisão 88 com avisos. O uso de motores não oficiais pode sofrer interrupções ou restrições de conta.

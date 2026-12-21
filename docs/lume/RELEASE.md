@@ -1,19 +1,19 @@
-# Lume 4.0.0-square05 · Android ARM64
+# Lume 5.0.0 · Android ARM64
 
-Baixe **Lume-4.0.0-square05-arm64.apk** em Assets. Requer Android 8 ou superior e processador ARM64. A revisão 87 atualiza a square04 sem desinstalar e mantém o pacote `com.joao.lume.square` e a assinatura Android Debug das edições anteriores.
+Baixe **Lume-5.0.0-arm64.apk** em Assets. Requer Android 8 ou posterior, ARM64. A revisão 88 mantém o pacote e o certificado Android Debug da square05. Instale por cima da versão anterior para manter os dados.
 
-## Novidades
+## O que mudou
 
-- O perfil Desempenho usa uma camada a menos na transição entre a capa estática e os painéis. A película de fundo escurece em 200 ms.
-- O player reaproveita os dados da fila entre atualizações. No Spotify, o Soloist envia o primeiro avanço imediatamente e agrupa os seguintes por 100 ms, antes 250 ms.
-- O player web tenta avançar direto quando a fila do Spotify corresponde à do Lume. Se a confirmação demorar mais de 1,6 s e o pedido continuar ativo, o Lume tenta reenviar a fila.
+- **Retomada de filas longas.** A janela de 200 itens acompanha a música atual em filas sem permutação. Corrige o caso em que a faixa 251 voltava como faixa 200. Uma fila já truncada pela versão antiga não pode ser reconstruída automaticamente.
+- **Spotify.** Uma rejeição do avanço pelo player web agora pode iniciar a recuperação imediatamente. O limite de 1,6 s permanece quando não há resposta. A troca de catálogo invalida atualizações pendentes de Connect.
+- **Controles e sessão.** Ajustes na liberação dos players, no retorno dos fones, nas conexões atrasadas, nos comandos externos e na reconexão após queda da rede.
+- **Interface.** Transição de 160 ms no escurecimento do perfil leve, alvos maiores nos controles de capa, indicação de seleção para leitores de tela e atualização das letras por faixa e catálogo.
+- **Biblioteca e idiomas.** Nova leitura dos arquivos locais ao retornar à biblioteca, tratamento de permissões e 359 traduções distribuídas por 11 idiomas.
 
-## Testes e limites
+## Verificação
 
-Passaram 113 testes unitários e a verificação isolada de envio de comandos com o SDK simulado. No emulador, a atualização preservou a faixa pausada e dois avanços seguidos no YouTube Music levaram à faixa esperada.
+117 testes unitários passaram. O teste JavaScript confirmou o envio e a rejeição simulada do comando. A compilação ARM64 e o lint passaram com 874 avisos e 10 sugestões. O emulador confirmou a retomada após atualização, mudança de letra e troca entre YouTube Music e Spotify sem login. O Spotify retornou à tela de entrada e o YouTube recuperou a faixa pausada.
 
-Ao alternar entre Capa e Efeitos, a mediana por quadro ficou entre 69 e 81 ms em três rodadas, ante 150 ms na square04. Ainda houve quadros atrasados. O teste usou renderização por software e não mede a latência de áudio do Spotify.
+Ainda há quadros atrasados no emulador. Faltam ensaios com Spotify autenticado, segundo dispositivo Connect, Bluetooth, som real, telefones básicos e telas físicas de 120 Hz. As integrações não oficiais podem sofrer restrições. Consulte [o plano e as pendências](https://github.com/multiseada2/lume-player/blob/v5.0.0/android/docs/LUME5_PLAN.md).
 
-Faltam testes com conta Spotify, áudio em aparelho físico e telas de 120 Hz. O lint registra 58 erros de tradução. Integrações não oficiais podem sofrer interrupções ou restrições de conta.
-
-**SHA-256 do APK** `df3fb9e28acf1c344993991514266cc5135d1f57d31a90173c4218813ffdab12`
+**SHA-256 do APK** `6fc843c943eb99b1800cdca1f164fbad482793aeb0e0fcf30c3325e53dfb9818`

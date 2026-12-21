@@ -182,6 +182,7 @@ class MediaBrowseTree(
             )
             .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
             .build()
+        if (!radioAvailable(currentUri)) return ImmutableList.of(shuffle)
         val radio = CommandButton.Builder(CommandButton.ICON_RADIO)
             .setSessionCommand(SessionCommand(CMD_RADIO, Bundle.EMPTY))
             .setDisplayName(strings.getString(R.string.radio))
@@ -197,6 +198,12 @@ class MediaBrowseTree(
      * Whether the song can be liked from here: any Spotify track, and a YouTube
      * Music one when an account is signed in to keep it in.
      */
+    private fun radioAvailable(uri: String?) = uri != null && (
+        uri.startsWith("spotify:track:") ||
+            uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX) ||
+            uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.VIDEO_PREFIX)
+        )
+
     private fun likeable(uri: String?): Boolean = uri != null && (
         uri.startsWith("spotify:track:") ||
             (uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX) && app.youtubeAccount.isSignedIn)
@@ -233,6 +240,17 @@ class MediaBrowseTree(
         args: Bundle,
     ): ListenableFuture<SessionResult> {
         val player = session.player
+        val uri = player.currentMediaItem?.mediaId
+        val supported = when (customCommand.customAction) {
+            CMD_SHUFFLE -> player.isCommandAvailable(androidx.media3.common.Player.COMMAND_SET_SHUFFLE_MODE)
+            CMD_REPEAT -> player.isCommandAvailable(androidx.media3.common.Player.COMMAND_SET_REPEAT_MODE)
+            CMD_LIKE -> uri != null && likeable(uri)
+            CMD_RADIO -> radioAvailable(uri)
+            else -> true
+        }
+        if (!supported || (uri != null && !PlaybackPolicy.accepts(app.preferences.backend.value, uri))) {
+            return Futures.immediateFuture(SessionResult(androidx.media3.session.SessionError.ERROR_NOT_SUPPORTED))
+        }
         when (customCommand.customAction) {
             dev.lelonio.square.data.SmartShuffle.COMMAND -> {
                 return scope.future {
@@ -379,7 +397,8 @@ class MediaBrowseTree(
             }
                 .onFailure { android.util.Log.w(TAG, "no station for $uri: $it") }
                 .getOrDefault(emptyList())
-            if (tracks.isEmpty()) return@launch
+            if (tracks.isEmpty() || session.player !== player || player.currentMediaItem?.mediaId != uri ||
+                !PlaybackPolicy.accepts(app.preferences.backend.value, uri)) return@launch
 
             player.setMediaItems(tracks.map { queueItem(it, strings.getString(R.string.radio)) })
             player.prepare()

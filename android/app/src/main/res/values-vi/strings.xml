@@ -779,4 +779,22 @@
     <string name="lume_web_search">Tìm trên trang web ↗</string>
     <string name="lume_no_browser">Không có trình duyệt</string>
     <string name="lume_cover_auto">Tự động · Canvas, rồi Apple Music</string>
+    <string name="connect_device_restricted">Spotify hạn chế điều khiển thiết bị này qua Web API.</string>
+    <string name="normalisation">Chuẩn hóa âm lượng</string>
+    <string name="normalisation_off">Tắt – giữ âm lượng gốc</string>
+    <string name="normalisation_quiet">Nhỏ</string>
+    <string name="normalisation_normal">Bình thường (Spotify)</string>
+    <string name="normalisation_loud">Lớn</string>
+    <string name="normalisation_louder">Lớn hơn</string>
+    <string name="normalisation_note">Cân bằng âm lượng bài hát trên cả hai trình phát. Bộ giới hạn giảm các đỉnh âm ở mức lớn.</string>
+    <string name="glass_ios27">Kính iOS 27</string>
+    <string name="glass_frost">Kính mờ</string>
+    <string name="pages_from_cover">Mở trang từ ảnh bìa</string>
+    <string name="pages_from_cover_note">Khi tắt, trang trượt vào như trước để giảm tải cho điện thoại cũ.</string>
+    <string name="stream_downloaded">đang phát bản tải xuống</string>
+    <string name="soloist_launch_failed">Lume không thể khởi động Soloist. Hãy thử lại.</string>
+    <string name="wrapped_title">Wrapped %1$d của bạn</string>
+    <string name="wrapped_subtitle">Nhìn lại một năm trên Spotify.</string>
+    <string name="wrapped_go">Bắt đầu!</string>
+    <string name="wrapped_for_you">Bài hát hàng đầu của bạn</string>
 </resources>

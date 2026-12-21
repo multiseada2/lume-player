@@ -779,4 +779,22 @@
     <string name="lume_web_search">사이트에서 검색 ↗</string>
     <string name="lume_no_browser">브라우저를 사용할 수 없습니다</string>
     <string name="lume_cover_auto">자동 · Canvas 다음 Apple Music</string>
+    <string name="connect_device_restricted">Spotify에서 이 기기의 Web API 제어를 제한합니다.</string>
+    <string name="normalisation">음량 정규화</string>
+    <string name="normalisation_off">끄기 – 원래 음량 유지</string>
+    <string name="normalisation_quiet">작게</string>
+    <string name="normalisation_normal">보통(Spotify)</string>
+    <string name="normalisation_loud">크게</string>
+    <string name="normalisation_louder">더 크게</string>
+    <string name="normalisation_note">두 플레이어의 노래 음량을 일정하게 맞춥니다. 높은 음량에서는 리미터가 순간 최대치를 제한합니다.</string>
+    <string name="glass_ios27">iOS 27 유리</string>
+    <string name="glass_frost">반투명 유리</string>
+    <string name="pages_from_cover">커버에서 페이지 열기</string>
+    <string name="pages_from_cover_note">끄면 페이지가 옆에서 나타나 구형 기기의 부하가 줄어듭니다.</string>
+    <string name="stream_downloaded">다운로드한 파일 재생 중</string>
+    <string name="soloist_launch_failed">Lume에서 Soloist를 시작하지 못했습니다. 다시 시도하세요.</string>
+    <string name="wrapped_title">나의 Wrapped %1$d</string>
+    <string name="wrapped_subtitle">Spotify에서 보낸 한 해를 돌아보세요.</string>
+    <string name="wrapped_go">시작하기</string>
+    <string name="wrapped_for_you">가장 많이 들은 곡</string>
 </resources>

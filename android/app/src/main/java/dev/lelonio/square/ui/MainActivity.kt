@@ -22,7 +22,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import com.google.common.util.concurrent.MoreExecutors
 import dev.lelonio.square.data.CatalogTrack
 import dev.lelonio.square.playback.PlaybackService
 
@@ -40,6 +39,7 @@ private const val ACTION_TOGGLE = "dev.lelonio.square.PIP_TOGGLE"
 
 class MainActivity : ComponentActivity() {
 
+    private var controllerEpoch = 0L
     private var controller by mutableStateOf<MediaController?>(null)
 
     /**
@@ -350,11 +350,17 @@ class MainActivity : ComponentActivity() {
         )
         super.onStart()
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        val epoch = ++controllerEpoch
         val future = MediaController.Builder(this, token).buildAsync()
         future.addListener(
             {
                 // The activity may already be stopping by the time this lands.
-                controller = runCatching { future.get() }.getOrNull()
+                val connected = runCatching { future.get() }.getOrNull()
+                if (epoch != controllerEpoch) {
+                    connected?.release()
+                    return@addListener
+                }
+                controller = connected
                 playPendingSearch()
                 // The floating window's own button has to say what it does now,
                 // and the system only redraws it when the parameters are set
@@ -366,7 +372,7 @@ class MainActivity : ComponentActivity() {
                     }
                 })
             },
-            MoreExecutors.directExecutor(),
+            androidx.core.content.ContextCompat.getMainExecutor(this),
         )
     }
 
@@ -374,6 +380,7 @@ class MainActivity : ComponentActivity() {
         touchRefreshRate.reset()
         runCatching { unregisterReceiver(listenRequest) }
         searchJob?.cancel()
+        controllerEpoch++
         controller?.release()
         controller = null
         super.onStop()

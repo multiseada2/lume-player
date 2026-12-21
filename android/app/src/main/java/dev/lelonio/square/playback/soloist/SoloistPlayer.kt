@@ -465,7 +465,10 @@ class SoloistPlayer(
         if (local == null && next.trackSerial != was.trackSerial) fadeBackIn()
         // Where the song began came to light: its time from there, said as a
         // jump, or the screen ran on from the time it had before.
-        if (next.beganSerial != was.beganSerial && local == null && skipping == null && frozen == null) resync = true
+        if (next.beganSerial != was.beganSerial && local == null && skipping == null && frozen == null) {
+            dev.lelonio.square.playback.playbackMark("soloist/began")
+            resync = true
+        }
         if (awaitSince > 0 && next.trackSerial != awaitSerial && next.beganAt >= awaitSince) {
             awaitSince = 0
             resync = true
@@ -1306,6 +1309,7 @@ class SoloistPlayer(
 
     /** Sends a skip [offset] songs on from where [base] was; see [skipTo]. */
     private fun dispatchSkip(base: SoloistEngine.State, offset: Int, first: Boolean) {
+        dev.lelonio.square.playback.playbackMark("soloist/dispatch")
         awaitSince = System.currentTimeMillis()
         awaitSerial = state.trackSerial
         when {

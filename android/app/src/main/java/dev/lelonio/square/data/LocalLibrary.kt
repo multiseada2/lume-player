@@ -237,7 +237,7 @@ object LocalLibrary {
                         )
                     }
                 }
-            }.orEmpty()
+            }.orEmpty().distinctBy { it.uri }
         }.getOrElse {
             android.util.Log.w(TAG, "could not read the media store: $it")
             emptyList()

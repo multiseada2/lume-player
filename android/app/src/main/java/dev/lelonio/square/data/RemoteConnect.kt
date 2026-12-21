@@ -31,7 +31,7 @@ object RemoteConnect {
 
     /** This device's own id, read once the engine has a session. */
     private var ownId: String = ""
-    private var sdkId: String? = null
+    @Volatile private var sdkId: String? = null
 
     /** The official SDK is another Spotify device, but plays on this phone. */
     fun registerSdkDevice(id: String) {
@@ -95,7 +95,21 @@ object RemoteConnect {
     }
 
     /** Called on every `cluster` event from the engine. */
+    private var generation = 0L
+    @Volatile private var enabled = true
+
+    @Synchronized fun selectCatalog(source: dev.lelonio.square.backend.BackendId) {
+        val active = source == dev.lelonio.square.backend.BackendId.SPOTIFY
+        if (enabled == active) return
+        enabled = active
+        clear()
+    }
+
     fun refresh() {
+        val request = synchronized(this) {
+            if (!enabled) return
+            ++generation
+        }
         if (ownId.isEmpty()) {
             ownId = NativeBridge.deviceId()
             android.util.Log.i(TAG, "this device is $ownId")
@@ -111,7 +125,7 @@ object RemoteConnect {
         // it was "already" playing there. When the engine is the one playing,
         // this phone is the active device, whatever the cluster still says.
         val playingHere = !NativeBridge.playbackElsewhere
-        _devices.value = if (playingHere && listed.any { it.active && !it.isThisPhone }) {
+        val devices = if (playingHere && listed.any { it.active && !it.isThisPhone }) {
             listed.map { it.copy(active = it.id == ownId) }
         } else {
             listed
@@ -119,7 +133,7 @@ object RemoteConnect {
 
         val state = runCatching { JSONObject(NativeBridge.remoteState()) }.getOrNull()
         val active = state?.optString("activeDevice").orEmpty()
-        val playback = state?.let { read(it, active) }?.filled()
+        val playback = state?.let { read(it, active) }
 
         // Asked of the engine, not worked out from the id in the update.
         //
@@ -140,14 +154,18 @@ object RemoteConnect {
         } else {
             NativeBridge.playbackElsewhere && active != sdkId
         }
-        _elsewhere.value = elsewhere
-        val remote = playback?.takeIf { elsewhere }
-        if (playingAtOpen == null && remote != null && remote.uri.isNotEmpty()) {
-            playingAtOpen = remote.playing
+        synchronized(this) {
+            if (request != generation) return
+            val described = playback?.filled()
+            _devices.value = devices
+            _elsewhere.value = elsewhere
+            val remote = described?.takeIf { elsewhere }
+            if (playingAtOpen == null && remote != null && remote.uri.isNotEmpty()) {
+                playingAtOpen = remote.playing
+            }
+            _playback.value = remote
+            _here.value = described?.takeIf { !elsewhere && active.isNotEmpty() && active != sdkId }
         }
-        _playback.value = remote
-        // The SDK adapter already owns its queue; it must not be adopted by librespot.
-        _here.value = playback?.takeIf { !elsewhere && active.isNotEmpty() && active != sdkId }
     }
 
     private fun read(state: JSONObject, active: String): RemotePlayback? {
@@ -190,7 +208,8 @@ object RemoteConnect {
      * The uri is always there, so the rest can be looked up; this is where the
      * answer comes back.
      */
-    fun describe(playback: RemotePlayback) {
+    @Synchronized fun describe(playback: RemotePlayback) {
+        if (!enabled) return
         known[playback.uri] = playback
         if (_playback.value?.uri != playback.uri) return
         _playback.value = playback
@@ -229,7 +248,8 @@ object RemoteConnect {
      * What was looked up about the upcoming tracks, kept and put on the
      * playback shown now; see [describe], which does the same for the current one.
      */
-    fun describeNext(tracks: List<RemoteTrack>) {
+    @Synchronized fun describeNext(tracks: List<RemoteTrack>) {
+        if (!enabled) return
         // Bounded, like the service's own record of what it asked.
         if (knownNext.size > KNOWN_LIMIT) knownNext.clear()
         tracks.forEach { knownNext[it.uri] = it }
@@ -238,7 +258,8 @@ object RemoteConnect {
     }
 
     /** Forgets everything. For a session ending, where none of it is true any more. */
-    fun clear() {
+    @Synchronized fun clear() {
+        generation++
         known.clear()
         knownNext.clear()
         playingAtOpen = null
@@ -281,6 +302,7 @@ object RemoteConnect {
     // to the access point, so none of them may be called from the main thread.
 
     fun play(deviceId: String) {
+        if (!enabled) return
         val remote = _playback.value
         if (playingAtOpen == false && remote?.deviceId == deviceId && !remote.playing) {
             playingAtOpen = null
@@ -315,6 +337,7 @@ object RemoteConnect {
     }
 
     fun setVolume(deviceId: String, volume: Int) {
+        if (!enabled) return
         runCatching { NativeBridge.remoteVolume(deviceId, volume) }
             .onFailure { android.util.Log.w(TAG, "volume did not reach $deviceId", it) }
     }
@@ -327,6 +350,7 @@ object RemoteConnect {
      * to give it away.
      */
     fun transferTo(deviceId: String) {
+        if (!enabled) return
         // This phone, with Soloist as its player: the playback goes to Soloist,
         // carried there by the account the way any transfer is.
         soloist()?.let { soloistId ->
@@ -371,6 +395,7 @@ object RemoteConnect {
         send(deviceId, """{"command":{"endpoint":"$endpoint"}}""")
 
     private fun send(deviceId: String, body: String) {
+        if (!enabled) return
         runCatching { NativeBridge.remoteCommand(deviceId, body) }
             .onFailure { android.util.Log.w(TAG, "command did not reach $deviceId: $body", it) }
     }

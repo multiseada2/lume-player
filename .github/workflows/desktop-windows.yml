@@ -1,0 +1,67 @@
+name: Lume Desktop (Windows .exe)
+
+on:
+  push:
+    tags:
+      - 'v*-pc*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to publish (e.g. v5.0.0-pc.1)'
+        required: false
+        default: 'v5.0.0-pc.1'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop -> target
+
+      - name: Build Windows x64 release (.exe)
+        shell: pwsh
+        run: |
+          cargo build --release -p rustify
+          Copy-Item "target/release/Rustify.exe" "../Lume-Desktop-Windows-x64.exe"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lume-Desktop-Windows-x64
+          path: Lume-Desktop-Windows-x64.exe
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.release_tag }}" }
+          if (-not $tag) { $tag = "v5.0.0-pc.1" }
+          $title = "Lume Desktop $tag · Windows x64 (.exe)"
+          $notes = @(
+            "Versão desktop (Windows x64) do **Lume Player** com design unificado para **Spotify** e **YouTube Music**.",
+            "",
+            "### Destaques",
+            "- **Visual 100% unificado (Spotify <-> YouTube Music)**: tanto no tema **Liquid Glass** quanto no tema **Spotify**, trocar de serviço mantém o mesmo layout, tipografia, player flutuante, equalizador e animações.",
+            "- **YouTube Music integrado**: Início, Explorar/Trending, chips de humor/gênero, Busca unificada, Álbum, Artista, Playlist, Rádio/Autoplay, streaming AAC-LC/HLS e letras sincronizadas (LRCLIB + fallback YouTube Music).",
+            "- **Filas e navegação independentes por serviço**: alternar entre Spotify e YouTube Music salva e restaura fila, faixa atual e posição de cada serviço separadamente.",
+            "- **Executável portátil**: baixe e execute Lume-Desktop-Windows-x64.exe diretamente no Windows 10/11 (x64)."
+          ) -join "`n"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag ../Lume-Desktop-Windows-x64.exe --clobber
+          } else {
+            gh release create $tag ../Lume-Desktop-Windows-x64.exe --title $title --notes $notes
+          }

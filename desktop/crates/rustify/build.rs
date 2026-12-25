@@ -49,12 +49,12 @@ fn main() {
     let mut res = winresource::WindowsResource::new();
     res.set_language(0x0409);
     res.set_icon(icon.to_str().expect("icon path"));
-    res.set("ProductName", "Rustify");
-    res.set("FileDescription", "Rustify");
-    res.set("OriginalFilename", "Rustify.exe");
-    res.set("InternalName", "Rustify");
-    res.set("CompanyName", "Rustify");
-    res.set("LegalCopyright", "Copyright (c) 2026 Rustify");
-    res.set("Comments", "Rustify - independent Spotify client");
+    res.set("ProductName", "Lume");
+    res.set("FileDescription", "Lume — Unified Spotify & YouTube Music Player");
+    res.set("OriginalFilename", "Lume.exe");
+    res.set("InternalName", "Lume");
+    res.set("CompanyName", "Lume");
+    res.set("LegalCopyright", "Copyright (c) 2026 Lume");
+    res.set("Comments", "Lume - unified Spotify and YouTube Music desktop client");
     res.compile().expect("compile Windows resources");
 }

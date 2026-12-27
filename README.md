@@ -3,14 +3,34 @@
 
 # Lume Player
 
-Player de música para Android com cores da capa, Spectrum, letras, fila e efeitos de áudio.
+Player de música para **Windows e Android** com cores da capa, letras, filas e efeitos de áudio.
 
-**[Baixar o APK para ARM64](https://github.com/multiseada2/lume-player/releases/download/v5.0.0/Lume-5.0.0-arm64.apk)** · [Notas da versão](https://github.com/multiseada2/lume-player/releases/tag/v5.0.0) · [Código Android](android/)
+**[Baixar para Windows x64](https://github.com/multiseada2/lume-player/releases/tag/v5.0.0-pc.1)** · **[Baixar o APK para Android ARM64](https://github.com/multiseada2/lume-player/releases/download/v5.0.0/Lume-5.0.0-arm64.apk)** · [Todas as versões](https://github.com/multiseada2/lume-player/releases)
 
-Android 8+ · 5.0.0 · Versão oficial do projeto
+Windows 10/11 x64 · Android 8+ ARM64
 </div>
 
-## Dentro do Lume
+## Lume Desktop para Windows
+
+O Lume no PC reúne Spotify e YouTube Music em um executável portátil. Alterne entre os serviços nos temas **Liquid Glass** e **Spotify**. Cada serviço guarda sua fila, a faixa atual e a posição de reprodução.
+
+| Troca entre Spotify e YouTube Music | Fundo da capa e painel de letras |
+| --- | --- |
+| ![O Lume alterna do Spotify para o YouTube Music](docs/lume/pc-troca-servicos.gif) | ![O Lume troca de faixa, muda a cor do fundo e acompanha a letra](docs/lume/pc-fundo-letras.gif) |
+
+As demonstrações foram gravadas com dados simulados na versão de desenvolvimento para PC.
+
+- O fundo acompanha as cores da capa. Escolha brilho parado, flutuante ou pulsante.
+- Busque dentro de álbuns e playlists, acompanhe as letras disponíveis e abra clipes reconhecidos no YouTube.
+- Compartilhe a reprodução no Discord com capa, ícone do serviço e progresso. A identificação **ADL** depende da configuração do aplicativo Discord.
+
+[Guia do desktop e configuração do Discord](desktop/LUME-DESKTOP.md) · [Notas do próximo lançamento para PC](docs/lume/RELEASE-v5.0.0-pc.2.md)
+
+## Lume para Android
+
+[Notas da versão Android 5.0.0](https://github.com/multiseada2/lume-player/releases/tag/v5.0.0) · [Código Android](android/)
+
+### Dentro do Lume
 
 <p align="center">
 <img width="31%" src="docs/lume/lume5-player.png" alt="Player do Lume 5 com as cores da capa">

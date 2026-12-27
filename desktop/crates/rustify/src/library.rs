@@ -301,7 +301,7 @@ impl Desk {
             let hint = if w < 250. {
                 tr("Search")
             } else if self.is_ytm() {
-                "Search YouTube Music"
+                tr("Search YouTube Music")
             } else {
                 tr("Search library and Spotify")
             };
@@ -1320,7 +1320,7 @@ impl Desk {
         let picked = ui.in_rect("language", b, |ui| {
             ComboBox::new(&mut selected, &names)
                 .width(b.width())
-                .max_height(220.)
+                .max_height(296.)
                 .show(ui)
         });
         if picked {

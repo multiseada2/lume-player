@@ -413,7 +413,7 @@ impl Desk {
             Panel::new("finder", field).padding(4.).corner(Corner::Capsule).show(ctx, |ui| {
                 let opacity = ui.opacity;
                 ui.opacity = opacity * lang_alpha;
-                let hint = if self.is_ytm() { "Search YouTube Music" } else { tr("Search Spotify") };
+                let hint = if self.is_ytm() { tr("Search YouTube Music") } else { tr("Search Spotify") };
                 self.search_box(ui, field.width() - 8., hint);
                 ui.opacity = opacity;
             });

@@ -15,10 +15,12 @@ pub enum Language {
     Spanish,
     Indonesian,
     French,
+    #[serde(rename = "pt-br")]
+    PortugueseBrazil,
 }
 
 impl Language {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::English,
         Self::Russian,
         Self::Polish,
@@ -26,6 +28,7 @@ impl Language {
         Self::Spanish,
         Self::Indonesian,
         Self::French,
+        Self::PortugueseBrazil,
     ];
 
     /// Name shown in the language picker, always in that language.
@@ -38,6 +41,7 @@ impl Language {
             Self::Spanish => "Español",
             Self::Indonesian => "Bahasa Indonesia",
             Self::French => "Français",
+            Self::PortugueseBrazil => "Português (Brasil)",
         }
     }
 
@@ -50,6 +54,7 @@ impl Language {
             Self::Spanish => 4,
             Self::Indonesian => 5,
             Self::French => 6,
+            Self::PortugueseBrazil => 7,
         }
     }
 
@@ -71,6 +76,7 @@ impl Language {
             "es" | "ca" | "gl" => Self::Spanish,
             "id" | "in" => Self::Indonesian,
             "fr" => Self::French,
+            "pt" => Self::PortugueseBrazil,
             _ => Self::English,
         }
     }
@@ -94,6 +100,7 @@ impl Language {
                 0x0a => Self::Spanish,
                 0x21 => Self::Indonesian,
                 0x0c => Self::French,
+                0x16 => Self::PortugueseBrazil,
                 _ => Self::English,
             };
         }
@@ -138,6 +145,7 @@ fn catalog(lang: Language) -> Option<&'static Catalog> {
     static ES: OnceLock<Catalog> = OnceLock::new();
     static ID: OnceLock<Catalog> = OnceLock::new();
     static FR: OnceLock<Catalog> = OnceLock::new();
+    static PT_BR: OnceLock<Catalog> = OnceLock::new();
     let (cell, a, b) = match lang {
         Language::English => return None,
         Language::Russian => (&RU, include_str!("ru_a.json"), include_str!("ru_b.json")),
@@ -146,6 +154,7 @@ fn catalog(lang: Language) -> Option<&'static Catalog> {
         Language::Spanish => (&ES, include_str!("es_a.json"), include_str!("es_b.json")),
         Language::Indonesian => (&ID, include_str!("id_a.json"), include_str!("id_b.json")),
         Language::French => (&FR, include_str!("fr_a.json"), include_str!("fr_b.json")),
+        Language::PortugueseBrazil => (&PT_BR, include_str!("pt_br_a.json"), include_str!("pt_br_b.json")),
     };
     Some(cell.get_or_init(|| {
         let mut map: Catalog = serde_json::from_str(a).expect("language catalog a");
@@ -171,6 +180,7 @@ pub fn set(language: Language) {
         Language::Spanish => "es-ES,es;q=0.9,en;q=0.8",
         Language::Indonesian => "id-ID,id;q=0.9,en;q=0.8",
         Language::French => "fr-FR,fr;q=0.9,en;q=0.8",
+        Language::PortugueseBrazil => "pt-BR,pt;q=0.9,en;q=0.8",
     };
     rustify_core::client::set_accept_language(Some(tag.to_string()));
 }
@@ -241,7 +251,7 @@ pub fn format_count(n: u64) -> String {
         Language::English => text,
         // Spanish and Polish leave four-digit numbers ungrouped.
         Language::Spanish | Language::Polish if n < 10_000 => n.to_string(),
-        Language::German | Language::Spanish | Language::Indonesian => text.replace(',', "."),
+        Language::German | Language::Spanish | Language::Indonesian | Language::PortugueseBrazil => text.replace(',', "."),
         Language::Russian | Language::Polish | Language::French => text.replace(',', "\u{a0}"),
     }
 }
@@ -283,6 +293,8 @@ mod tests {
         assert_eq!(Language::from_locale("id_ID"), Language::Indonesian);
         assert_eq!(Language::from_locale("in_ID"), Language::Indonesian);
         assert_eq!(Language::from_locale("fr_FR"), Language::French);
+        assert_eq!(Language::from_locale("pt_BR.UTF-8"), Language::PortugueseBrazil);
+        assert_eq!(Language::from_locale("pt-BR"), Language::PortugueseBrazil);
         assert_eq!(Language::from_locale("en_US"), Language::English);
         assert_eq!(Language::from_locale("ja_JP"), Language::English);
     }
@@ -388,6 +400,10 @@ mod tests {
         assert_eq!(lookup(Language::Indonesian, "Settings"), Some("Pengaturan"));
         assert_eq!(lookup(Language::Indonesian, "Now Playing"), Some("Sedang Diputar"));
         assert_eq!(lookup(Language::French, "Settings"), Some("Réglages"));
+        assert_eq!(lookup(Language::PortugueseBrazil, "Settings"), Some("Configurações"));
+        assert_eq!(lookup(Language::PortugueseBrazil, "Watch on YouTube"), Some("Assistir no YouTube"));
+        assert_eq!(serde_json::to_string(&Language::PortugueseBrazil).unwrap(), "\"pt-br\"");
+        assert_eq!(serde_json::from_str::<Language>("\"pt-br\"").unwrap(), Language::PortugueseBrazil);
         let map = catalog(Language::Russian).expect("catalog");
         assert_eq!(
             map["Welcome to Rustify"],

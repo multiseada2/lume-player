@@ -379,7 +379,7 @@ impl Rustify {
                     }
                 }
                 Auth::Start(msg) => {
-                    welcome_header(ui, "Welcome to Lume", msg, t, false);
+                    welcome_header(ui, tr("Welcome to Lume"), msg, t, false);
                     let retry = !signed_out().exists();
                     center(
                         ui,

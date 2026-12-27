@@ -1880,6 +1880,28 @@ async fn zoom_in_settings() {
 }
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn switch_to_brazilian_portuguese() {
+    let mut w = Walk::new(NORMAL).await;
+    w.go(Route::Settings).await;
+    w.click("English");
+    w.frames(12);
+    let point = w.find("Español").expect("the language menu is open");
+    w.at(point);
+    w.events(&[E::Scroll(vec2(0., -460.))]);
+    w.frames(20);
+    w.click("Português (Brasil)");
+    w.wait().await;
+    assert_eq!(w.desk().extra.language, Some(Language::PortugueseBrazil));
+    assert!(w.find("Português (Brasil)").is_some());
+    assert!(w.find("Início").is_some());
+    let settings = serde_json::to_value(&w.desk().extra).unwrap();
+    assert_eq!(settings["language"], "pt-br");
+    w.save("lume-desktop-pt-br");
+    i18n::set(Language::English);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
 async fn settings_at_every_size() {
     const CLOSE: &str = "Close button should minimize the Rustify window";
     for (size, tag) in [(SMALL, "small"), (NORMAL, "normal"), (WIDE, "wide"), ((2560, 1400), "huge")] {

@@ -304,7 +304,7 @@ impl Desk {
             ui.in_rect("find", sub(a, x + 56., 8., field, 48.), |ui| {
                 let usual = std::mem::replace(&mut ui.ctx.theme.control_height, 48.);
                 let hint = if self.is_ytm() {
-                    "Search YouTube Music"
+                    tr("Search YouTube Music")
                 } else {
                     tr("What do you want to play?")
                 };

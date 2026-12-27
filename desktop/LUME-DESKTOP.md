@@ -2,6 +2,10 @@
 
 Versão nativa para desktop do **Lume Player** escrita em Rust (`rust-glass` GPU Liquid Glass + layout Spotify), unificando **Spotify** e **YouTube Music** sob a mesma interface, motor de áudio, equalizador, spectrum e letras sincronizadas.
 
+## Português (Brasil)
+
+Na primeira vez que você abre o Lume Desktop, ele usa o português do Brasil se o idioma do sistema for português. Para trocar em uma instalação existente, abra **Settings → Language → Português (Brasil)**. A escolha fica salva. Spotify e YouTube Music recebem o idioma da interface ao carregar o catálogo.
+
 ## Arquitetura
 - **Interface unificada (`crates/rustify`)**: baseada no [Rustify](https://github.com/Davidonchik/rustify), com alternador **Spotify ↔ YouTube** tanto no visual **Liquid Glass** quanto no visual **Spotify**, mantendo 100% do mesmo design nos dois serviços.
 - **Backend YouTube Music (`crates/rustify-core/src/ytm`)**: portado do [ytm-rs (Aeri)](https://github.com/grapedjuice/ytm-rs) e mapeado diretamente nos tipos de catálogo do `rustify-core` (`HomeData`, `SearchData`, `BrowseCard`, `AlbumPage`, `PlaylistPage`, `ArtistPage`, `Track`, `Lyrics`).

@@ -25,6 +25,7 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
+    F5,
     F11,
     /// A character key, lowercase.
     Char(char),

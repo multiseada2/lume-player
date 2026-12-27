@@ -499,6 +499,14 @@ pub fn playlist_sort_order(tracks: &[Track], setting: PlaylistSortSetting) -> Ve
     });
     order
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AmbientMotion {
+    Still,
+    #[default]
+    Drift,
+    Pulse,
+}
+
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Extras {
@@ -515,6 +523,7 @@ pub struct Extras {
     pub discord_migrated: bool,
     pub canvas: bool,
     pub reduce: bool,
+    pub ambient_motion: AmbientMotion,
     /// The library is folded to covers.
     pub compact: bool,
     pub library_view: LibraryView,
@@ -835,7 +844,7 @@ pub struct View {
     pub finished: u64,
     pub saved_at: f64,
     pub snapshot_ready: bool,
-    pub last_presence: Option<(String, i64)>,
+    pub last_presence: Option<(String, Option<i64>, u64)>,
     pub pending_play: Option<Route>,
     pub restore: Option<Route>,
     pub started: bool,
@@ -861,6 +870,7 @@ pub struct View {
     /// Kind of results the search page is narrowed to.
     pub search_kind: &'static str,
     pub search_filter: usize,
+    pub collection_query: String,
     /// When the current UI language was picked, for the fade/slide swap.
     pub lang_at: f64,
     /// Scroll position of each search page and filter. The state of a scroll

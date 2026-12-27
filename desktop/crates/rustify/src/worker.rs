@@ -117,6 +117,7 @@ impl Jobs {
     }
     pub fn load(&self, r: Route, id: u64) {
         let j = self.clone();
+        let is_ytm = self.is_ytm();
         if r == Route::Profile {
             let profile = self.clone();
             tokio::spawn(async move {
@@ -126,7 +127,7 @@ impl Jobs {
             });
         }
         tokio::spawn(async move {
-            let data = tokio::time::timeout(Duration::from_secs(40), j.fetch(&r))
+            let data = tokio::time::timeout(Duration::from_secs(40), j.fetch_for(&r, is_ytm))
                 .await
                 .map_err(|_| tr("Request timed out. Try again."))
                 .and_then(|x| x.map(Arc::new).map_err(|e| friendly(&e.to_string())));
@@ -151,6 +152,10 @@ impl Jobs {
         });
     }
     pub(crate) async fn fetch(&self, r: &Route) -> Result<Page, SpotifyError> {
+        self.fetch_for(r, self.is_ytm()).await
+    }
+
+    async fn fetch_for(&self, r: &Route, is_ytm: bool) -> Result<Page, SpotifyError> {
         #[cfg(feature = "lab")]
         if let Some(page) = lab::fixture::page(r).await {
             return page.map(|mut page| {
@@ -163,7 +168,7 @@ impl Jobs {
                 page
             });
         }
-        match self.fetch_online(r).await {
+        match self.fetch_online(r, is_ytm).await {
             Ok(page) => Ok(page),
             Err(e) => {
                 let offline = OfflineManifest::load_default();
@@ -184,9 +189,8 @@ impl Jobs {
         }
     }
 
-    async fn fetch_online(&self, r: &Route) -> Result<Page, SpotifyError> {
+    async fn fetch_online(&self, r: &Route, is_ytm: bool) -> Result<Page, SpotifyError> {
         use rustify_core::ytm;
-        let is_ytm = self.is_ytm();
         let api = &self.api;
         let pf = Pathfinder::new(api.clone());
         let sp = SpClient::new(api.clone());

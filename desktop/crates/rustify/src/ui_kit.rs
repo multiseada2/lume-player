@@ -78,6 +78,17 @@ pub fn glow(ctx: &mut Context) -> ImageId {
     }
     ctx.add_image(256, 256, pixels)
 }
+pub fn lume_logo(ui: &mut Ui, area: Rect) {
+    let key = Id::new("lume-crystal-image");
+    let cached: Option<ImageId> = ui.ctx.get(key);
+    let logo = cached.unwrap_or_else(|| {
+        let icon = chrome::app_icon();
+        let logo = ui.ctx.add_image(icon.width, icon.height, icon.rgba);
+        ui.ctx.set(key, Some(logo));
+        logo
+    });
+    ui.painter().image(area, 0., logo, UV, WHITE);
+}
 pub fn background(ctx: &mut Context, g: ImageId, color: u32) {
     background_bleed(ctx, g, color, 0.);
 }
@@ -85,11 +96,11 @@ pub fn background_bleed(ctx: &mut Context, g: ImageId, color: u32, bleed: f32) {
     let s = ctx.screen;
     let (w, h) = (s.width(), s.height());
     let (hue, sat, _) = Color::hex(color).to_hsv();
-    let c = Color::from_hsv(hue, sat.max(0.52), 0.84);
+    let c = Color::from_hsv(hue, sat.clamp(0.32, 0.58), 0.76);
     let theme = css::active();
-    let top = theme.bg_top.unwrap_or(Color::hex(0x211c38));
+    let top = theme.bg_top.unwrap_or(Color::hex(0x191823));
     let bottom = theme.bg_bottom.unwrap_or(Color::hex(0x090911));
-    let glow_col = theme.bg_glow.unwrap_or_else(|| c.fade(0.46));
+    let glow_col = theme.bg_glow.unwrap_or_else(|| c.fade(0.32));
     let mut p = ctx.background();
     p.gradient(s.expand(bleed), 0., top, bottom, vec2(0.25, 1.));
     if glow_col.a > 0.001 {
@@ -158,6 +169,10 @@ pub fn welcome_header(ui: &mut Ui, title: &str, subtitle: &str, t: f32, busy: bo
         );
     }
     drop(p);
+    let name = ui.ctx.measure(title, 30., Weight::Bold).x;
+    if name + 80. < w {
+        lume_logo(ui, sub(a, (w - name) * 0.5 - 40., 66., 34., 34.));
+    }
     center(ui, sub(a, 0., 66., w, 38.), title, 30., Weight::Bold, WHITE);
     center(ui, sub(a, 0., 105., w, 24.), subtitle, 14., Weight::Medium, MUTED);
 }
@@ -1292,8 +1307,6 @@ impl Art {
                 return ctx.request_repaint();
             }
         };
-        // Nothing there is blurred, and one pixel stands in for the backdrop.
-        let backdrop = if css::spotify() { vec![0; 4] } else { backdrop };
         let size = bytes.len() + backdrop.len();
         self.failed.remove(&u);
         if let Some(e) = self.images.get_mut(&u) {

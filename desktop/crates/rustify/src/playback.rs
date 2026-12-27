@@ -290,7 +290,7 @@ impl Desk {
                     .tracking()
                     .scale(0.52)
                     .width(b.width())
-                    .tint(WHITE)
+                    .tint(accent_color())
                     .track_color(Color::white(0.18)),
             )
         });
@@ -505,7 +505,9 @@ impl Desk {
         let Some(t) = self.audio.now_playing.clone() else {
             let (top, low, _) = rows(a, false);
             text(ui, top, tr("Nothing playing"), size, Weight::Semibold, WHITE);
-            text(ui, low, tr("Press play for Liked Songs"), size * 0.87, Weight::Regular, MUTED);
+            if !self.is_ytm() {
+                text(ui, low, tr("Press play for Liked Songs"), size * 0.87, Weight::Regular, MUTED);
+            }
             return;
         };
         let x = self.track_change(ui);
@@ -785,6 +787,12 @@ impl Desk {
             self.popup(ctx, Menu::track(t, None))
         }
     }
+    pub fn watch_youtube(&mut self, ctx: &mut Context, url: String) {
+        if self.audio.is_playing() {
+            self.toggle();
+        }
+        ctx.host_commands.push(HostCommand::OpenUrl(url));
+    }
     /// Where the music comes from, as a line of its own.
     pub fn source_line(&self) -> String {
         let label = &self.audio.context_label;
@@ -822,6 +830,12 @@ impl Desk {
                 self.volume(ui, sub(a, 6., 3., a.width() - 16., 34.))
             }
             let audio = self.audio.clone();
+            if let Some(url) = audio.now_playing.as_ref().and_then(Track::youtube_clip_url) {
+                if ui.add(MenuItem::new(tr("Watch on YouTube")).icon(Icon::Photo)).clicked() {
+                    self.watch_youtube(ui.ctx, url);
+                    close = true;
+                }
+            }
             if width < 560. && audio.context_uri != rustify_core::dj::URI {
                 if ui.add(MenuItem::new(tr("Shuffle")).icon(Icon::Shuffle).checked(audio.shuffle)).clicked() {
                     self.toggle_shuffle_active()

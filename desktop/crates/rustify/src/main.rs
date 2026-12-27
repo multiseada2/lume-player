@@ -533,7 +533,10 @@ impl App for Rustify {
         }
     }
     fn closed(&mut self) {
-        if let Some(d) = &self.desk {
+        if let Some(d) = &mut self.desk {
+            if let Some(p) = d.presence.take() {
+                p.clear()
+            }
             d.connect.close()
         }
     }

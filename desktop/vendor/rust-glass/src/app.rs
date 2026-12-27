@@ -809,6 +809,7 @@ impl<A: App> Host<A> {
                 NamedKey::End => Key::End,
                 NamedKey::PageUp => Key::PageUp,
                 NamedKey::PageDown => Key::PageDown,
+                NamedKey::F5 => Key::F5,
                 NamedKey::F11 => Key::F11,
                 _ => return None,
             },

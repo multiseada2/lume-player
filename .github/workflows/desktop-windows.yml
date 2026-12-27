@@ -32,6 +32,8 @@ jobs:
 
       - name: Build Windows x64 release (.exe)
         shell: pwsh
+        env:
+          LUME_DISCORD_CLIENT_ID: ${{ vars.LUME_DISCORD_CLIENT_ID }}
         run: |
           cargo build --release -p rustify
           Copy-Item "target/release/Rustify.exe" "../Lume-Desktop-Windows-x64.exe"

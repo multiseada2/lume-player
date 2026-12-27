@@ -81,6 +81,8 @@ pub struct Track {
     pub color: Option<u32>,
     pub playable: bool,
     pub explicit: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub youtube_video: bool,
     pub track_number: u32,
     pub disc_number: u32,
     pub playcount: Option<u64>,
@@ -95,6 +97,14 @@ pub struct Track {
 impl Track {
     pub fn is_playable(&self) -> bool {
         self.playable
+    }
+
+    pub fn youtube_clip_url(&self) -> Option<String> {
+        let id = self.uri.strip_prefix("ytm:track:")?;
+        (self.youtube_video
+            && id.len() == 11
+            && id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')))
+            .then(|| format!("https://www.youtube.com/watch?v={id}"))
     }
 }
 
@@ -704,6 +714,7 @@ pub fn parse_track(v: &Value, fallback_uri: &str) -> Track {
         color,
         playable,
         explicit,
+        youtube_video: false,
         track_number,
         disc_number,
         playcount,

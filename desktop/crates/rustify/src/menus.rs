@@ -185,6 +185,7 @@ enum Do {
     Copy(String),
     Share(String),
     OpenUrl(String),
+    WatchYouTube(String),
     Next(Menu),
     PlayTrack,
     Queue(bool),
@@ -323,6 +324,9 @@ impl Desk {
                 let track = (**t).clone();
                 let local = local_files::is_local_uri(&track.uri);
                 list.push(Entry::new(Icon::Play, tr("Play"), Do::PlayTrack));
+                if let Some(url) = track.youtube_clip_url() {
+                    list.push(Entry::new(Icon::Photo, tr("Watch on YouTube"), Do::WatchYouTube(url)));
+                }
                 list.push(Entry::new(Icon::Forward, tr("Play next"), Do::Queue(true)));
                 if !local {
                     list.push(
@@ -1059,11 +1063,20 @@ impl Desk {
         if dialog {
             ctx.clear_focus_list();
         }
+        let menu_glass = Material {
+            blur: 18.,
+            dark_range: (0.07, 0.24),
+            light_range: (0.88, 1.),
+            saturation: 1.10,
+            dispersion: 0.04,
+            ..ctx.theme.thick
+        };
         Panel::new(("options", self.v.menu_time.to_bits()), panel_rect)
             .presence(1. - offset)
             .order(Order::Popup)
             .padding(pad)
             .corner(if dialog { 24. } else { 22. })
+            .material(menu_glass)
             .show(ctx, |ui| {
                 if closing || close {
                     freeze_menu(ui);
@@ -1372,6 +1385,7 @@ impl Desk {
                     .order(Order::Popup)
                     .padding(MENU_PAD)
                     .corner(22.)
+                    .material(menu_glass)
                     .show(ctx, |ui| {
                         if closing || close {
                             freeze_menu(ui);
@@ -1457,6 +1471,7 @@ impl Desk {
                 Do::OpenUrl(u) => ctx
                     .host_commands
                     .push(rust_glass::context::HostCommand::OpenUrl(u)),
+                Do::WatchYouTube(u) => self.watch_youtube(ctx, u),
                 Do::Play(r) => self.play_route(ctx, r),
                 Do::Pin(u, on) => self.change(ctx, Change::Pin(u, on)),
                 Do::Next(menu) => self.popup(ctx, menu),

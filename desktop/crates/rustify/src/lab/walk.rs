@@ -1519,6 +1519,102 @@ async fn play_sound(w: &mut Walk, album: &str) {
 }
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn service_switch_keeps_each_search() {
+    let mut w = Walk::new(SMALL).await;
+    for (skin, name) in [(Skin::Glass, "glass"), (Skin::Spotify, "spotify")] {
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        let spotify = Route::Search("Vera".into());
+        let youtube = Route::Search("Juno".into());
+        w.go(spotify.clone()).await;
+        w.click("YouTube");
+        w.wait().await;
+        assert!(w.desk().is_ytm());
+        w.go(youtube.clone()).await;
+        w.click("Spotify");
+        w.wait().await;
+        assert_eq!(w.desk().route, spotify);
+        assert_eq!(w.desk().v.query, "Vera");
+        w.at(vec2(400., 20.));
+        w.frames(12);
+        w.save(&format!("lume-{name}-spotify"));
+        w.click("YouTube");
+        w.wait().await;
+        assert_eq!(w.desk().route, youtube);
+        assert_eq!(w.desk().v.query, "Juno");
+        w.at(vec2(400., 20.));
+        w.frames(12);
+        w.save(&format!("lume-{name}-youtube"));
+        w.click("Spotify");
+        w.wait().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn find_in_collection_keeps_original_tracks() {
+    let mut w = Walk::new(NORMAL).await;
+    let album = Route::item("spotify:album:water");
+    w.go(album.clone()).await;
+    w.click("Find songs");
+    w.text("harbour lund");
+    w.frames(4);
+    assert!(w.find("Harbour Glass").is_some());
+    assert!(w.find("Low Sun").is_none());
+    assert_eq!(w.desk().pages[&album].playback().unwrap().2.len(), 10);
+    w.save("lume-find-in-album");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn ambient_cover_and_youtube_lyrics() {
+    struct Preview(Desk, ImageId);
+    impl App for Preview {
+        fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+            self.0.shell(ctx, self.1);
+        }
+    }
+    let Walk { mut host, app: Demo(mut desk, glow, _), out, .. } = Walk::new(NORMAL).await;
+    desk.set_skin(&mut host.ctx, Skin::Glass);
+    desk.extra.ambient_motion = AmbientMotion::Drift;
+    let track = Track {
+        uri: "ytm:track:clip-id_123".into(),
+        title: "Lume test track".into(),
+        artist_names: "Local fixture".into(),
+        duration_ms: 120_000,
+        color: Some(0xf23c20),
+        youtube_video: true,
+        ..Default::default()
+    };
+    let audio = Arc::make_mut(&mut desk.audio);
+    audio.playing = true;
+    audio.duration_ms = track.duration_ms;
+    audio.now_playing = Some(track.clone());
+    let screen = host.ctx.screen;
+    let before = desk.ambient_glow(&mut host.ctx, screen).0;
+    Arc::make_mut(&mut desk.audio).position_ms = 6000;
+    let after = desk.ambient_glow(&mut host.ctx, screen).0;
+    assert_ne!(before.center(), after.center());
+    host.ctx.theme.reduce_motion = true;
+    let still = desk.ambient_glow(&mut host.ctx, screen).0;
+    Arc::make_mut(&mut desk.audio).position_ms = 9000;
+    assert_eq!(still.center(), desk.ambient_glow(&mut host.ctx, screen).0.center());
+    host.ctx.theme.reduce_motion = false;
+    desk.v.pane = Pane::Lyrics;
+    let mut app = Preview(desk, glow);
+    host.settle(&mut app, 1.2);
+    let key = Route::Lyrics(track.uri.clone());
+    assert!(app.0.loading.contains_key(&key));
+    let lyrics = fixture::page(&key).await.unwrap().unwrap();
+    app.0.loading.remove(&key);
+    app.0.pages.insert(key, Arc::new(lyrics));
+    host.settle(&mut app, 1.2);
+    assert!(host.ctx.theme.accent.r > host.ctx.theme.accent.b);
+    image::RgbaImage::from_raw(NORMAL.0, NORMAL.1, host.pixels()).unwrap()
+        .save(out.join("lume-dynamic-lyrics.png")).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
 async fn player_bar_columns() {
     struct Bar(Desk, ImageId, f32);
     impl App for Bar {

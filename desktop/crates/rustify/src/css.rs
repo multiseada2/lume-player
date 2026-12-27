@@ -151,6 +151,7 @@ thread_local! {
     static OWN: Cell<CustomTheme> = Cell::new(CustomTheme::default());
     static COLORS: RefCell<ThemeColors> = RefCell::new(ThemeColors::default());
     static SKIN: Cell<Skin> = const { Cell::new(Skin::Glass) };
+    static COVER_ACCENT: Cell<Option<Color>> = const { Cell::new(None) };
 }
 
 pub fn active() -> CustomTheme {
@@ -160,12 +161,19 @@ pub fn active() -> CustomTheme {
 fn refresh_active() {
     let css = OWN.get();
     let palette = COLORS.with(|cell| cell.borrow().to_theme());
-    let base = if spotify() {
+    let mut base = if spotify() {
         CustomTheme::spotify()
     } else {
         CustomTheme::default()
     };
+    base.accent = COVER_ACCENT.get().or(base.accent);
     ACTIVE_THEME.with(|cell| *cell.borrow_mut() = palette.over(css).over(base));
+}
+
+pub fn set_cover_accent(accent: Option<Color>) {
+    if COVER_ACCENT.replace(accent) != accent {
+        refresh_active();
+    }
 }
 
 /// The active skin and custom CSS without the element-color overrides, for

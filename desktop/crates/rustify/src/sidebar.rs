@@ -276,7 +276,10 @@ impl Desk {
     }
     /// What was played on this computer, or by the account as long as that is nothing.
     fn played_view(&mut self, ui: &mut Ui) {
-        let mut items = self.extra.played.clone();
+        let mut items: Vec<_> = self.extra.played.iter()
+            .filter(|item| rustify_core::ytm::is_ytm_uri(&item.uri) == self.is_ytm())
+            .cloned()
+            .collect();
         if items.is_empty() {
             let key = Route::Recents(0);
             self.ensure(&key);
@@ -347,6 +350,9 @@ impl Desk {
         }
         self.extra.played.insert(0, RecentItem { added_at: session::iso(session::now_ms()), ..recent_item_from_track(t) });
         self.extra.played.truncate(PLAYED);
+        if self.is_ytm() && self.pages.contains_key(&Route::Recents(0)) {
+            self.reload(Route::Recents(0));
+        }
         self.save()
     }
 

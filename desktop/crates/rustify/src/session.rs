@@ -243,7 +243,7 @@ impl Desk {
         self.extra.service = next;
         self.jobs.set_service(next);
         self.pages = self.service_pages.remove(&next).unwrap_or_default();
-        self.route = self
+        let target = self
             .service_route
             .remove(&next)
             .unwrap_or_else(Route::home);
@@ -252,18 +252,10 @@ impl Desk {
         self.v.past.clear();
         self.v.forward.clear();
         self.v.chips.clear();
-        self.v.home_prev = None;
+        self.v.search_filter = 0;
         self.v.found = Default::default();
-        self.v.expanded = false;
-        self.v.transition = Transition::Reveal;
-        self.v.transition_at = -1.;
-        self.v.entered = -1.;
-        if matches!(self.route, Route::Search(_)) {
-            self.v.query.clear();
-            self.route = Route::home();
-        }
-        let target = self.route.clone();
-        self.ensure(&target);
+        self.v.next_transition = Some(Transition::Reveal);
+        self.switch(target);
         self.ensure(&Route::library());
         self.save();
     }
@@ -636,6 +628,18 @@ impl Desk {
         }
     }
     pub fn reload(&mut self, r: Route) {
+        if matches!(r, Route::Recents(0)) && self.is_ytm() {
+            let items: Vec<_> = self.extra.played.iter()
+                .filter(|item| rustify_core::ytm::is_ytm_uri(&item.uri))
+                .cloned()
+                .collect();
+            self.pages.insert(r, Arc::new(Page::Recent(RecentsPage {
+                total_count: items.len() as u64,
+                items,
+                next_offset: None,
+            })));
+            return;
+        }
         if r == Route::Settings {
             self.jobs.cache(false);
             if self.extra.output.is_some() && self.v.outputs.is_none() {
@@ -693,6 +697,7 @@ impl Desk {
         self.v.selection_uri.clear();
         self.v.selection_anchor = None;
         self.v.search_history_open = false;
+        self.v.collection_query.clear();
         self.v.editing = false;
         self.v.expanded = false;
         self.uncover();
@@ -1424,28 +1429,40 @@ impl Desk {
         }
         let Some(p) = &self.presence else { return };
         let a = &self.audio;
-        // Discord can show an elapsed timer even for a timestamp-free Listening activity.
-        if let Some(t) = a.now_playing.as_ref().filter(|_| a.playing && !a.paused) {
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as i64
-                - a.position_ms as i64;
-            if self
-                .v
-                .last_presence
-                .as_ref()
-                .is_some_and(|(u, s)| *u == t.uri && (s - stamp).abs() < 1100)
-            {
-                return;
-            }
-            self.v.last_presence = Some((t.uri.clone(), stamp));
+        let track = a.now_playing.as_ref().filter(|track| {
+            track.narration.is_none()
+                && (a.playing || (a.paused && self.v.last_presence.as_ref()
+                    .is_some_and(|(uri, _, _)| uri == &track.uri)))
+        });
+        if let Some(t) = track {
+            let stamp = (!a.paused).then(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as i64
+                    - a.position_ms as i64
+            });
             let duration = if a.duration_ms > 0 {
                 a.duration_ms
             } else {
                 t.duration_ms
             };
-            p.set(discord::DiscordActivity::for_track(t, a.position_ms, duration));
+            if self
+                .v
+                .last_presence
+                .as_ref()
+                .is_some_and(|(uri, previous, length)| {
+                    uri == &t.uri && *length == duration && match (*previous, stamp) {
+                        (Some(old), Some(new)) => old.abs_diff(new) < 1100,
+                        _ => *previous == stamp,
+                    }
+                })
+            {
+                return;
+            }
+            self.v.last_presence = Some((t.uri.clone(), stamp, duration));
+            let activity = discord::DiscordActivity::for_track(t, a.position_ms, duration);
+            p.set(if a.paused { activity.paused() } else { activity });
         } else if self.v.last_presence.take().is_some() {
             p.clear()
         }
@@ -1806,10 +1823,6 @@ impl Desk {
                     self.loading.remove(&r);
                     match result {
                         Ok(p) => {
-                            if r == self.route && self.pages.contains_key(&r) && matches!(r, Route::Home(_)) {
-                                self.v.loading_since = None;
-                                continue;
-                            }
                             if matches!(
                                 p.as_ref(),
                                 Page::Artist(_)
@@ -1883,14 +1896,15 @@ impl Desk {
                             if !self.extra.playlist_covers.is_empty() {
                                 apply_playlist_covers(Arc::make_mut(&mut p), &self.extra.playlist_covers);
                             }
-                            let facets = if let Page::Home(h) = p.as_ref() {
-                                h.chips
+                            // A YouTube home facet may cascade into several browse requests.
+                            // Load those facets when selected and reuse their cached results.
+                            let facets = match p.as_ref() {
+                                Page::Home(h) if !self.is_ytm() => h.chips
                                     .iter()
                                     .filter(|c| !c.id.is_empty())
                                     .map(|c| Route::Home(c.id.clone()))
-                                    .collect::<Vec<_>>()
-                            } else {
-                                Vec::new()
+                                    .collect::<Vec<_>>(),
+                                _ => Vec::new(),
                             };
                             // A search shows folders too, so any of them can change it.
                             let (library, any) = (r == Route::library(), matches!(r, Route::Library(_)));

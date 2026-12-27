@@ -57,6 +57,7 @@ impl LocalFile {
             color: None,
             playable: true,
             explicit: false,
+            youtube_video: false,
             track_number: 0,
             disc_number: 0,
             playcount: None,

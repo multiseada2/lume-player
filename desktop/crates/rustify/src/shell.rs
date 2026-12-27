@@ -119,6 +119,9 @@ impl Desk {
                 self.rescale(ctx, by)
             }
         }
+        if ctx.input.take_key(Key::F5) && !self.loading.contains_key(&self.route) {
+            self.reload(self.route.clone());
+        }
         if ctx.input.take_key(Key::F11) {
             ctx.close_popups();
             self.full_screen()
@@ -259,7 +262,7 @@ impl Desk {
             .audio
             .now_playing
             .as_ref()
-            .and_then(|t| t.color.or_else(|| self.art.color(&t.art)));
+            .and_then(|t| self.art.color(&t.art).or(t.color));
         let hint = p.as_deref().and_then(Page::color);
         let wall = self
             .audio
@@ -284,7 +287,7 @@ impl Desk {
             ctx,
             wall.filter(|_| !self.extra.plain),
             g,
-            hint.or(color).unwrap_or(0x9a60ac),
+            color.or(hint).unwrap_or(0x9a60ac),
             self.look.light,
         );
     }
@@ -294,18 +297,59 @@ impl Desk {
         let show_news = self.begin(ctx);
         css::set_skin(self.extra.skin.unwrap_or_default());
         self.look.apply(ctx);
+        let palette = self.audio.now_playing.as_ref().and_then(|track| {
+            self.art.color(&track.art).or(track.color)
+        });
+        let accent = palette.map(|hex| {
+            let (hue, saturation, _) = Color::hex(hex).to_hsv();
+            Color::from_hsv(hue, saturation.clamp(0.08, 0.55), 0.96)
+        });
+        let fallback = if css::spotify() { SPOTIFY_GREEN } else { ACCENT };
+        let target = accent.unwrap_or(fallback);
+        let smooth = if ctx.theme.reduce_motion {
+            target
+        } else {
+            let mut channel = |n, value| ctx.animate(Id::new(("cover-accent", n)), value, Tuning::SMOOTH);
+            Color::rgb(channel(0, target.r), channel(1, target.g), channel(2, target.b))
+        };
+        css::set_cover_accent(Some(smooth));
         css::apply_to_context(ctx, ACCENT);
         if css::spotify() {
             let all = ctx.screen;
             ctx.background().fill(all, 0., css::active().bg_top.unwrap_or(Color::BLACK));
-            self.spotify_layout(ctx)
+            self.spotify_layout(ctx, g)
         } else {
             self.backdrop(ctx, g);
+            let (area, glow) = self.ambient_glow(ctx, ctx.screen);
+            ctx.background().image(area, 0., g, UV, glow);
             self.layout(ctx)
         }
         self.overlays(ctx, show_news);
         #[cfg(feature = "lab")]
         self.tuner(ctx);
+    }
+    pub fn ambient_glow(&self, ctx: &mut Context, area: Rect) -> (Rect, Color) {
+        let mode = if self.extra.plain || ctx.theme.reduce_motion || self.extra.eco {
+            AmbientMotion::Still
+        } else {
+            self.extra.ambient_motion
+        };
+        let moving = self.audio.is_playing() && mode != AmbientMotion::Still;
+        if moving {
+            ctx.request_repaint_after(Duration::from_millis(50));
+        }
+        let phase = (self.audio.position_ms as f32 / 1000.) * 0.32;
+        let (x, y, opacity) = match mode {
+            AmbientMotion::Drift => (
+                0.60 + phase.sin() * 0.23,
+                0.26 + (phase * 0.74).cos() * 0.13,
+                0.23,
+            ),
+            AmbientMotion::Pulse => (0.60, 0.29, 0.19 + (phase * 3.).sin() * 0.08),
+            AmbientMotion::Still => (0.60, 0.29, 0.20),
+        };
+        let color = if self.extra.plain { Color::TRANSPARENT } else { accent_color().fade(opacity) };
+        (Rect::from_center_size(area.min + vec2(x * area.width(), y * area.height()), area.size() * 1.45), color)
     }
     fn layout(&mut self, ctx: &mut Context) {
         let (t, s) = (self.look, ctx.screen);
@@ -383,8 +427,16 @@ impl Desk {
         self.v.page_targets = self.v.right_targets.len();
         if expand < 0.999 {
             // Denser than other glass: bright covers scroll right below the times.
-            let dense = Material { dark_range: (0.05, 0.2), ..ctx.theme.thick };
-            let corner = if small { t.radius } else { bar_h * 0.5 };
+            let dense = Material {
+                blur: 17.,
+                dark_range: (0.05, 0.20),
+                light_range: (0.82, 1.),
+                saturation: 1.12,
+                rim: 0.84,
+                dispersion: 0.04,
+                ..ctx.theme.thick
+            };
+            let corner = if small { 24. } else { 26. };
             Panel::new("player", bar).padding(0.).corner(corner).material(dense).presence(1. - expand).show(ctx, |ui| {
                 let opacity = ui.opacity;
                 ui.opacity = opacity * lang_alpha;
@@ -396,7 +448,13 @@ impl Desk {
             self.stage(ctx, Rect { min: vec2(page.left(), top), max: vec2(page.right(), s.bottom() - gap) }, expand)
         }
         if pane > 0.001 {
-            Panel::new("inspector", inspector).padding(16.).corner(t.radius).show(ctx, |ui| {
+            let inspector_glass = Material {
+                blur: 15.,
+                dark_range: (0.06, 0.24),
+                saturation: 1.10,
+                ..ctx.theme.thick
+            };
+            Panel::new("inspector", inspector).padding(16.).corner(t.radius).material(inspector_glass).show(ctx, |ui| {
                 let opacity = ui.opacity;
                 ui.opacity = opacity * lang_alpha;
                 self.inspector(ui);
@@ -885,7 +943,12 @@ impl Desk {
             Some(Page::Profile(p)) => p.avatar.clone(),
             _ => ImageSet::default(),
         };
-        self.cover(ui, a, &art, true, Icon::User);
+        if art.sources.is_empty() {
+            lume_logo(ui, a);
+        } else {
+            self.cover(ui, a, &art, true, Icon::User);
+            lume_logo(ui, sub(a, a.width() - 13., a.height() - 13., 17., 17.));
+        }
         let on = self.route == Route::Settings;
         ui.painter().stroke(a.expand(2.), Corner::Capsule, 1.5, Color::white(h * 0.8).lerp(accent_color(), on as u8 as f32));
         if r.hovered && self.v.rail {

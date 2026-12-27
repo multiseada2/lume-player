@@ -41,9 +41,9 @@ fn main() {
     }
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir");
     let icon = std::path::Path::new(&manifest)
-        .join("../../assets/rustify.ico")
+        .join("../../assets/lume.ico")
         .canonicalize()
-        .expect("assets/rustify.ico");
+        .expect("assets/lume.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
 
     let mut res = winresource::WindowsResource::new();

@@ -28,7 +28,7 @@ fn slab(id: &str, a: Rect) -> Panel {
 }
 
 impl Desk {
-    pub fn spotify_layout(&mut self, ctx: &mut Context) {
+    pub fn spotify_layout(&mut self, ctx: &mut Context, glow: ImageId) {
         let (t, s) = (self.look, ctx.screen);
         let gap = t.gap;
         self.v.library_typing = false;
@@ -113,7 +113,7 @@ impl Desk {
                 None => self.content(ctx, body, (1. - expand * 2.).max(0.), (SIDE, 32.), (SIDE, 32.), (0., 0.), 1., 0.),
             }
             // After the page, whose scroll position it follows. It lies in the background all the same.
-            self.page_panel(ctx, main, 1. - expand);
+            self.page_panel(ctx, main, 1. - expand, glow);
             self.profile_sticky(ctx, main, 1. - expand);
             self.v.page_targets = self.v.right_targets.len();
         } else {
@@ -181,7 +181,7 @@ impl Desk {
     }
     /// The color Spotify picked for a cover, or its average, dark enough for white text.
     pub fn cover_color(&self, art: Option<(&ImageSet, Option<u32>)>) -> Color {
-        let hex = art.and_then(|(art, color)| color.or_else(|| self.art.color(art))).unwrap_or(0x535353);
+        let hex = art.and_then(|(art, color)| self.art.color(art).or(color)).unwrap_or(0x535353);
         let (hue, sat, value) = Color::hex(hex).to_hsv();
         Color::from_hsv(hue, sat, value.clamp(0.25, 0.62))
     }
@@ -235,7 +235,7 @@ impl Desk {
         text(&mut ui, title, &name, 21.5, Weight::Bold, WHITE);
     }
     /// The panel under the page, tinted by the page down to where its songs begin.
-    fn page_panel(&mut self, ctx: &mut Context, a: Rect, shown: f32) {
+    fn page_panel(&mut self, ctx: &mut Context, a: Rect, shown: f32, glow: ImageId) {
         let page = self.pages.get(&self.route).cloned();
         let art = match page.as_deref() {
             Some(Page::List(p)) => Some(&p.art),
@@ -257,6 +257,7 @@ impl Desk {
         let mut channel = |n: u8, v: f32| ctx.animate(Id::new(("page-tint", n)), v, Tuning::SMOOTH);
         let tint = Color::rgb(channel(0, tint.r), channel(1, tint.g), channel(2, tint.b));
         let scrolled = self.v.page_scroll;
+        let (glow_area, glow_color) = self.ambient_glow(ctx, a);
         // In the background, which is below the page whichever of the two was drawn first.
         let mut p = ctx.background();
         p.fill(a, 8., PANEL.fade(shown));
@@ -281,6 +282,7 @@ impl Desk {
             } else {
                 shade(0., 332., tint, PANEL)
             }
+            p.image(glow_area, 0., glow, UV, glow_color.fade(0.65 * shown));
         })
     }
     fn top_bar(&mut self, ctx: &mut Context, a: Rect, shown: f32) {
@@ -288,8 +290,9 @@ impl Desk {
             ui.opacity = shown;
             let w = a.width();
             self.history_buttons(ui, sub(a, 12., 16., 72., 32.));
-            let field = (w * 0.36).clamp(220., 474.);
-            let x = ((w - field - 56.) * 0.5).max(96.);
+            let field = (w * 0.36).clamp(220., 474.).min((w - 376.).max(100.));
+            let x = ((w - field - 56.) * 0.5).max(96.).min((w - field - 282.).max(96.));
+            let search_right = x + 56. + field;
             let b = sub(a, x, 8., 48., 48.);
             let (r, h) = hit(ui, "Home", b, tr("Home"));
             let on = matches!(self.route, Route::Home(_));
@@ -317,7 +320,7 @@ impl Desk {
                 }
             }
             let sw_w = 152.;
-            if x - sw_w - 16. > ((w - field - 56.) * 0.5).max(96.) + 56. + field {
+            if x - sw_w - 56. > search_right {
                 let sw = sub(a, x - sw_w - 8., 16., sw_w, 32.);
                 ui.painter().fill(sw, 16., RAISED);
                 let half = (sw_w - 4.) * 0.5;
@@ -326,11 +329,8 @@ impl Desk {
                     let btn = sub(sw, 2. + idx as f32 * half, 2., half, 28.);
                     let active = self.extra.service == svc;
                     let (r, h) = hit(ui, ("top-svc", idx), btn, label);
-                    let fill = if active {
-                        accent_color().fade(0.28 + 0.08 * h)
-                    } else {
-                        HOVERED.fade(h)
-                    };
+                    let on = ui.ctx.animate_bool(r.id.with("on"), active, Tuning::SNAP);
+                    let fill = HOVERED.fade(h * (1. - on)).lerp(accent_color().fade(0.30), on);
                     ui.painter().fill(btn, 14., fill);
                     center(ui, btn, label, 12., Weight::Semibold, if active { WHITE } else { muted_color().lerp(WHITE, h) });
                     if r.clicked() && !active {
@@ -341,6 +341,9 @@ impl Desk {
                     self.set_service(svc);
                 }
                 x -= sw_w + 8.;
+            } else {
+                x -= 52.;
+                self.compact_service_picker(ui, sub(a, x, 16., 50., 32.));
             }
             self.dj_button(sub(a, x - 42., 14., 36., 36.))
         })

@@ -673,11 +673,31 @@ impl Desk {
             }
         }
         y += 180.;
+        self.compact_service_picker(ui, sub(a, a.width() * 0.5 - 25., y, 50., 30.));
+        y += 36.;
         self.dj_button(sub(a, a.width() * 0.5 - 17., y + 2., 34., 34.));
         if self.dj_access == Some(true) {
             y += 40.
         }
         self.items(ui, Rect { min: vec2(a.left(), a.top() + y + 8.), max: a.max }, true)
+    }
+    pub fn compact_service_picker(&mut self, ui: &mut Ui, a: Rect) {
+        ui.painter().fill(a, Corner::Capsule, Color::white(0.065));
+        let width = (a.width() - 2.) * 0.5;
+        for (index, ((service, label), short)) in MusicService::ALL.into_iter().zip(["SP", "YT"]).enumerate() {
+            let button = sub(a, 1. + width * index as f32, 1., width, a.height() - 2.);
+            let (r, hover) = hit(ui, ("compact-service", index), button, label);
+            let active = self.extra.service == service;
+            let on = ui.ctx.animate_bool(r.id.with("on"), active, Tuning::SNAP);
+            ui.painter().fill(button, Corner::Capsule, accent_color().fade(0.30 * on + 0.08 * hover));
+            center(ui, button, short, 10.5, Weight::Semibold, muted_color().lerp(WHITE, on.max(hover)));
+            if r.hovered {
+                beside(ui, r.id, button, label);
+            }
+            if r.clicked() && !active {
+                self.set_service(service);
+            }
+        }
     }
     /// The library as covers, for people who search by eye. It follows the filters of the column.
     pub fn library_page(&mut self, ui: &mut Ui, route: &Route) {
@@ -873,13 +893,18 @@ impl Desk {
     }
 
     pub fn rows(&mut self, ui: &mut Ui, list: Rows) {
+        self.rows_visible(ui, list, None)
+    }
+
+    /// A filter changes the visible positions while playback and menus use the full order.
+    pub fn rows_visible(&mut self, ui: &mut Ui, list: Rows, visible: Option<&[usize]>) {
         let (w, h) = (ui.available_width(), self.look.row);
         let ts = list.tracks;
         let len = list.order.map_or(ts.len(), |o| o.len().min(ts.len()));
         let album = w > 640.
             && !list.uri.starts_with("spotify:album:")
             && ts.iter().take(30).any(|t| t.album.as_ref().is_some_and(|a| !a.name.is_empty()));
-        let mix = self.mixes(list.uri);
+        let mix = visible.is_none() && self.mixes(list.uri);
         if mix {
             self.want_tempos(list.uri, ts.len(), ts.iter().map(|t| t.uri.as_str()))
         }
@@ -933,17 +958,18 @@ impl Desk {
                 right(ui, sub(a, time_x, 0., 50., 26.), tr("Time"), size, Weight::Medium, MUTED)
             }
         }
-        let n = list.limit.min(len);
+        let n = visible.map_or(list.limit.min(len), <[usize]>::len);
         // Between two songs there is their transition.
         let step = h + if mix { mixer::GAP } else { 0. };
         let area = row(ui, step * n as f32);
         // Only rows in view are laid out, so three thousand cost the same as twenty.
         let first = ((ui.clip.top() - area.top()) / step).floor().max(0.) as usize;
         let last = (((ui.clip.bottom() - area.top()) / step).ceil().max(0.) as usize).min(n);
-        for i in first..last {
+        for display in first..last {
+            let i = visible.map_or(display, |positions| positions[display]);
             let src = list.order.map_or(i, |o| o.get(i).copied().unwrap_or(i));
             let Some(t) = ts.get(src) else { continue };
-            let b = sub(area, 0., step * i as f32, w, if flat { h } else { h - 2. });
+            let b = sub(area, 0., step * display as f32, w, if flat { h } else { h - 2. });
             let mid = |x: f32, w: f32| sub(b, x, 0., w, b.height());
             let id = ui.make_id(("row", list.limit, i, &t.uri));
             let source = list.own.and_then(|l| l.uids.get(src).filter(|x| !x.is_empty()).map(|x| (list.uri.to_owned(), x.clone())));
@@ -1647,6 +1673,15 @@ impl Desk {
             self.extra.reduce ^= true;
             self.save()
         }
+        let a = self.setting(ui, tr("Background animation"));
+        let modes = [AmbientMotion::Still, AmbientMotion::Drift, AmbientMotion::Pulse];
+        let mut motion = modes.iter().position(|mode| *mode == self.extra.ambient_motion).unwrap_or(1);
+        if ui.in_rect("ambient-motion", a, |ui| {
+            ui.add(Segmented::new(&mut motion, &[tr("Still"), tr("Drift"), tr("Pulse")]).width(a.width()))
+        }).changed() {
+            self.extra.ambient_motion = modes[motion];
+            self.save();
+        }
         if self.setting_switch(ui, tr("Library as covers only"), self.extra.compact) {
             let next = !self.extra.compact;
             self.fold_library(next)
@@ -1785,10 +1820,6 @@ impl Desk {
             } else {
                 tr("Sharing is off.")
             },
-        );
-        note(
-            ui,
-            tr("Uses the Rustify Discord application. The GitHub button is visible to other viewers; Discord hides it from your own profile."),
         );
         if !searching { group(ui, tr("Storage")); }
         let a = self.setting(ui, tr("Cache limit after restart"));

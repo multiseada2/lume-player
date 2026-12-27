@@ -1,8 +1,8 @@
 //! Discord Rich Presence (raw IPC over `\\.\pipe\discord-ipc-N` on Windows,
 //! Unix domain sockets on Linux/macOS).
 //!
-//! Every install uses the built-in public application id [`DEFAULT_CLIENT_ID`].
-//! The CLI accepts `RUSTIFY_DISCORD_CLIENT_ID` for development/testing.
+//! Desktop builds can set `LUME_DISCORD_CLIENT_ID` to their registered application.
+//! Existing installations and CLI diagnostics can use `RUSTIFY_DISCORD_CLIENT_ID`.
 //! Optional application logo asset key (e.g. `rustify_logo`) via
 //! `RUSTIFY_DISCORD_ASSET` or `%LOCALAPPDATA%\rustify\discord_asset.txt`.
 
@@ -25,6 +25,7 @@ pub struct DiscordActivity {
     pub end_timestamp: Option<u64>,
     cover: Option<String>,
     link: Option<String>,
+    source: Option<Source>,
 }
 
 impl DiscordActivity {
@@ -52,39 +53,92 @@ impl DiscordActivity {
         let start = now.saturating_sub(position_ms / 1000);
         let end_timestamp = (duration_ms > position_ms)
             .then(|| start.saturating_add(duration_ms / 1000));
-        let link = public_link(&track.uri);
-        let cover = link
-            .as_ref()
-            .and_then(|_| track.art.pick(512))
-            .filter(|url| {
-                url.strip_prefix("https://i.scdn.co/image/")
-                    .is_some_and(|id| {
-                        !id.is_empty()
-                            && id.len() <= 128
-                            && id.bytes().all(|c| c.is_ascii_alphanumeric())
-                    })
-            });
+        let public = public_track(&track.uri);
+        let cover = public.and_then(|(source, id, _)| {
+            track.art.pick(512).filter(|url| source.allows_cover(url)).or_else(|| {
+                matches!(source, Source::YouTube)
+                    .then(|| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
+            })
+        });
         Self {
             details: track.title.clone(),
             state: track.artist_names.trim().to_owned(),
             start_timestamp: Some(start),
             end_timestamp,
             cover,
-            link,
+            link: public.map(|(source, id, kind)| match source {
+                Source::Spotify => format!("https://open.spotify.com/{kind}/{id}"),
+                Source::YouTube => format!("https://music.youtube.com/watch?v={id}"),
+            }),
+            source: public.map(|(source, _, _)| source),
+        }
+    }
+
+    pub fn paused(mut self) -> Self {
+        self.start_timestamp = None;
+        self.end_timestamp = None;
+        self.state = if self.state.is_empty() {
+            "⏸".into()
+        } else {
+            format!("⏸ {}", self.state)
+        };
+        self
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Source {
+    Spotify,
+    YouTube,
+}
+
+impl Source {
+    fn badge(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Spotify => ("Spotify", "https://www.google.com/s2/favicons?domain=spotify.com&sz=64"),
+            Self::YouTube => ("YouTube Music", "https://www.google.com/s2/favicons?domain=music.youtube.com&sz=64"),
+        }
+    }
+
+    fn allows_cover(self, url: &str) -> bool {
+        if url.len() > 512 {
+            return false;
+        }
+        match self {
+            Self::Spotify => url.strip_prefix("https://i.scdn.co/image/").is_some_and(|id| {
+                !id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric())
+            }),
+            Self::YouTube => [
+                "https://lh3.googleusercontent.com/",
+                "https://yt3.googleusercontent.com/",
+                "https://i.ytimg.com/",
+            ]
+            .iter()
+            .any(|prefix| url.strip_prefix(prefix).is_some_and(|path| {
+                !path.is_empty() && path.bytes().all(|c| {
+                    c.is_ascii_alphanumeric() || b"_-./=%".contains(&c)
+                })
+            })),
         }
     }
 }
 
-// Never turn local paths, private playlist URIs or DJ requests into public links.
-fn public_link(uri: &str) -> Option<String> {
-    let (kind, id) = uri.strip_prefix("spotify:")?.split_once(':')?;
-    if matches!(kind, "track" | "episode")
-        && id.len() == 22
-        && id.bytes().all(|c| c.is_ascii_alphanumeric())
-    {
-        Some(format!("https://open.spotify.com/{kind}/{id}"))
-    } else {
-        None
+// Public track IDs only. Local paths and private playlist IDs stay out of URLs.
+fn public_track(uri: &str) -> Option<(Source, &str, &str)> {
+    let (service, rest) = uri.split_once(':')?;
+    let (kind, id) = rest.split_once(':')?;
+    match (service, kind) {
+        ("spotify", "track" | "episode")
+            if id.len() == 22 && id.bytes().all(|c| c.is_ascii_alphanumeric()) =>
+        {
+            Some((Source::Spotify, id, kind))
+        }
+        ("ytm", "track")
+            if id.len() == 11 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)) =>
+        {
+            Some((Source::YouTube, id, kind))
+        }
+        _ => None,
     }
 }
 
@@ -110,18 +164,22 @@ impl DiscordPresence {
 
 /// Public application registered for Rustify's desktop Rich Presence.
 pub const DEFAULT_CLIENT_ID: &str = "1583970475883626640";
-const GITHUB_URL: &str = "https://github.com/Davidonchik/rustify";
-const RUSTIFY_LOGO: &str =
-    "https://raw.githubusercontent.com/Davidonchik/rustify/v0.1.2/assets/rustify_logo.png";
+const GITHUB_URL: &str = "https://github.com/multiseada2/lume-player";
+const LUME_LOGO: &str =
+    "https://raw.githubusercontent.com/multiseada2/lume-player/v5.0.0-pc.1/android/app/src/main/res/drawable-nodpi/lume_crystal.png";
 
 pub fn configured_client_id() -> Option<String> {
-    if let Ok(id) = std::env::var("RUSTIFY_DISCORD_CLIENT_ID") {
-        let id = id.trim();
-        if valid_client_id(id) {
-            return Some(id.to_string());
-        }
-    }
-    Some(DEFAULT_CLIENT_ID.to_string())
+    [
+        std::env::var("LUME_DISCORD_CLIENT_ID").ok().as_deref(),
+        std::env::var("RUSTIFY_DISCORD_CLIENT_ID").ok().as_deref(),
+        option_env!("LUME_DISCORD_CLIENT_ID"),
+        Some(DEFAULT_CLIENT_ID),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .find(|id| valid_client_id(id))
+    .map(str::to_owned)
 }
 
 pub fn configured_asset() -> Option<String> {
@@ -142,9 +200,9 @@ pub fn valid_client_id(id: &str) -> bool {
     (17..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Starts desktop Rich Presence using the registered Rustify application.
+/// Starts desktop Rich Presence using the configured application.
 pub fn spawn() -> Option<DiscordPresence> {
-    Some(spawn_with_client_id(DEFAULT_CLIENT_ID, configured_asset()))
+    configured_client_id().map(|id| spawn_with_client_id(&id, configured_asset()))
 }
 
 /// Performs only the IPC handshake (for diagnostics / CLI tests).
@@ -190,12 +248,17 @@ fn activity_json(activity: &DiscordActivity, asset: Option<&str>) -> Value {
         }
         obj.insert("timestamps".into(), times);
     }
-    let logo = asset.filter(|s| !s.is_empty()).unwrap_or(RUSTIFY_LOGO);
+    let logo = asset.filter(|s| !s.is_empty()).unwrap_or(LUME_LOGO);
     let mut assets = if let Some(cover) = &activity.cover {
         json!({ "large_image": cover })
     } else {
         json!({ "large_image": logo })
     };
+    if let Some(source) = activity.source {
+        let (label, badge) = source.badge();
+        assets["small_image"] = json!(badge);
+        assets["small_text"] = json!(label);
+    }
     if let Some(url) = &activity.link {
         obj.insert("details_url".into(), json!(url));
         if activity.cover.is_some() {
@@ -847,11 +910,12 @@ mod tests {
             json["assets"]["large_image"],
             "https://i.scdn.co/image/abc123"
         );
-        assert!(json["assets"].get("small_image").is_none());
+        assert_eq!(json["assets"]["small_text"], "Spotify");
+        assert_eq!(json["assets"]["small_image"], Source::Spotify.badge().1);
         assert!(json["assets"].get("large_text").is_none());
         assert_eq!(
             json["buttons"],
-            json!([{"label": "GitHub", "url": "https://github.com/Davidonchik/rustify"}])
+            json!([{"label": "GitHub", "url": GITHUB_URL}])
         );
         assert_eq!(
             json["details_url"],
@@ -873,11 +937,38 @@ mod tests {
         assert_eq!(local["buttons"], json["buttons"]);
         assert!(local.get("details_url").is_none());
         assert!(local["assets"].get("large_url").is_none());
-        assert_eq!(local["assets"]["large_image"], RUSTIFY_LOGO);
-        assert!(public_link("spotify:episode:0123456789abcdefghijkL").is_some());
-        assert!(public_link("spotify:track:0123456789abcdefghijkL?token").is_none());
+        assert_eq!(local["assets"]["large_image"], LUME_LOGO);
+        assert!(public_track("spotify:episode:0123456789abcdefghijkL").is_some());
+        assert!(public_track("spotify:track:0123456789abcdefghijkL?token").is_none());
         assert!(ready(br#"{"evt":"READY"}"#));
         assert!(!ready(br#"{"evt":"ERROR","data":"READY"}"#));
+    }
+
+    #[test]
+    fn youtube_activity_keeps_its_source_and_art_when_paused() {
+        let mut track = Track {
+            uri: "ytm:track:a1_b2-c3d4e".into(),
+            title: "Track".into(),
+            artist_names: "Channel".into(),
+            ..Default::default()
+        };
+        let activity = DiscordActivity::for_track(&track, 2_000, 120_000).paused();
+        let payload = activity_json(&activity, None);
+        assert_eq!(payload["state"], "⏸ Channel");
+        assert!(payload.get("timestamps").is_none());
+        assert_eq!(payload["assets"]["small_text"], "YouTube Music");
+        assert_eq!(payload["assets"]["large_image"], "https://i.ytimg.com/vi/a1_b2-c3d4e/hqdefault.jpg");
+        assert_eq!(payload["details_url"], "https://music.youtube.com/watch?v=a1_b2-c3d4e");
+        assert!(public_track("ytm:track:a1_b2-c3d4e?private").is_none());
+
+        track.art.sources.push(crate::catalog::ImageSource {
+            url: "https://lh3.googleusercontent.com/album_art=w480-h480".into(),
+            ..Default::default()
+        });
+        let resumed = activity_json(&DiscordActivity::for_track(&track, 2_000, 120_000), None);
+        assert_eq!(resumed["assets"]["large_image"], track.art.sources[0].url);
+        assert_eq!(resumed["state"], "Channel");
+        assert!(resumed.get("timestamps").is_some());
     }
 
     #[test]

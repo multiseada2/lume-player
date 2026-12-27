@@ -220,6 +220,9 @@ impl Desk {
         let mut line = Vec::new();
         let mut used = 0.;
         for (i, label) in SEARCH_FILTERS.iter().enumerate() {
+            if self.is_ytm() && !matches!(*label, "All" | "Tracks" | "Albums" | "Playlists" | "Artists") {
+                continue;
+            }
             let w = ui.ctx.measure(tr(label), 13.5, Weight::Semibold).x + 26.;
             if !line.is_empty() && used + w > full {
                 lines.push(std::mem::take(&mut line));
@@ -409,16 +412,59 @@ impl Desk {
                     ui.space(8.)
                 }
                 let art = h.rows.art && ui.available_width() >= TIGHT;
-                self.rows(ui, Rows { art, order: order.as_deref(), ..h.rows });
+                self.collection_rows(ui, Rows { art, order: order.as_deref(), ..h.rows });
             }
             _ => {
                 let art = h.rows.art && ui.available_width() >= TIGHT;
-                self.rows(ui, Rows { art, order: None, ..h.rows });
+                self.collection_rows(ui, Rows { art, order: None, ..h.rows });
                 if let Page::Album(a) = p {
                     ui.space(16.);
                     para(ui, &a.copyright)
                 }
             }
+        }
+    }
+    fn collection_rows(&mut self, ui: &mut Ui, rows: Rows) {
+        if rows.tracks.len() < 2 || self.v.rendering_old {
+            return self.rows(ui, rows);
+        }
+        let w = ui.available_width().min(320.);
+        let field = ui.add(
+            TextEdit::new(&mut self.v.collection_query)
+                .search()
+                .hint(tr("Find songs"))
+                .width(w),
+        );
+        ui.ctx.access_label(field.id, tr("Find songs"));
+        self.v.editing |= field.focused;
+        ui.space(8.);
+        let query = self.v.collection_query.trim().to_lowercase();
+        if query.is_empty() {
+            return self.rows(ui, rows);
+        }
+        let words: Vec<_> = query.split_whitespace().collect();
+        let len = rows.order.map_or(rows.tracks.len(), <[usize]>::len);
+        let visible: Vec<_> = (0..len)
+            .take(rows.limit)
+            .filter(|&index| {
+                let source = rows.order.map_or(index, |order| order[index]);
+                let track = &rows.tracks[source];
+                let title = track.title.to_lowercase();
+                let artist = track.artist_names.to_lowercase();
+                let album = track.album.as_ref().map(|a| a.name.to_lowercase());
+                words.iter().all(|&word| {
+                    title.contains(word)
+                        || artist.contains(word)
+                        || album.as_ref().is_some_and(|name| name.contains(word))
+                })
+            })
+            .collect();
+        if visible.is_empty() {
+            if state(ui, Icon::Search, tr("No results"), "", Some((tr("Clear search"), Icon::Search))) {
+                self.v.collection_query.clear();
+            }
+        } else {
+            self.rows_visible(ui, rows, Some(&visible));
         }
     }
     fn playlist_sort_control(&mut self, ui: &mut Ui, uri: &str, liked: bool) -> PlaylistSortSetting {
@@ -499,6 +545,14 @@ impl Desk {
     }
     /// One song makes a short page, so it is shown among the rest of its album.
     fn song(&mut self, ui: &mut Ui, t: &Track, alone: Rows) {
+        if let Some(url) = t.youtube_clip_url() {
+            let label = tr("Watch on YouTube");
+            let w = (ui.ctx.measure(label, 13.5, Weight::Semibold).x + 52.).min(ui.available_width());
+            let a = row(ui, 44.);
+            if pill(ui, "watch-youtube", sub(a, 0., 0., w, 34.), label, Some(Icon::Photo), false) {
+                self.watch_youtube(ui.ctx, url);
+            }
+        }
         let album = t.album.as_ref().filter(|a| a.uri.starts_with("spotify:album:")).map(|a| Route::item(&a.uri));
         if let Some(r) = &album {
             self.ensure(r)
@@ -955,15 +1009,32 @@ impl Desk {
             return;
         };
         let cols = columns(ui);
-        let n = first.cards.len();
-        let n = if n > cols { n - n % cols } else { n };
         let cells_h = if css::spotify() { 58. } else { ENTRY };
-        for (i, b) in cells(ui, n, cols, vec2(12., 8.), cells_h) {
-            let c = &first.cards[i];
-            self.entry(ui, i, b, c, self.audio.is_context_active(&c.uri))
-        }
-        for s in &h.sections[1..] {
-            self.shelf_strip(ui, &s.title, &s.cards);
+        for (section, shelf) in h.sections.iter().enumerate() {
+            if shelf.cards.is_empty() {
+                continue;
+            }
+            if shelf.cards.iter().all(|card| card.kind == EntityKind::Track) {
+                let compact_cols = (ui.available_width() / 220.).floor().clamp(1., 4.) as usize;
+                ui.space(12.);
+                section_title(ui, &shelf.title);
+                ui.space(8.);
+                ui.scope_id(ui.make_id(("home-tracks", section)), |ui| {
+                    ui.spacing = 0.;
+                    for (i, b) in cells(ui, shelf.cards.len(), compact_cols, vec2(10., 4.), 50.) {
+                        let card = &shelf.cards[i];
+                        let on = self.audio.now_playing.as_ref().is_some_and(|t| t.uri == card.uri);
+                        self.entry(ui, i, b, card, on);
+                    }
+                });
+            } else if section == 0 {
+                for (i, b) in cells(ui, first.cards.len(), cols, vec2(12., 8.), cells_h) {
+                    let c = &first.cards[i];
+                    self.entry(ui, i, b, c, self.audio.is_context_active(&c.uri));
+                }
+            } else {
+                self.shelf_strip(ui, &shelf.title, &shelf.cards);
+            }
         }
     }
     /// A Home facet's cards below the fixed line of buttons, moved and faded while switching.
@@ -1566,6 +1637,19 @@ impl Desk {
     /// one may come again, and `on` marks what is playing.
     fn entry(&mut self, ui: &mut Ui, n: usize, b: Rect, c: &Card, on: bool) {
         let flat = css::spotify();
+        if b.height() < 54. {
+            let art = sub(b, 5., 5., 40., 40.);
+            self.card(ui, ("entry", n, &c.uri), b, c, self.card_target(c), (art, false), |d, ui, r, h| {
+                ui.painter().fill(b, 9., Color::white(0.022 + 0.075 * h.max(on as u8 as f32)));
+                d.cover(ui, art, &c.art, false, fallback(c));
+                let w = (b.width() - 60. - 34. * h).max(0.);
+                let title = item_title(&c.uri, &c.title);
+                text(ui, sub(b, 54., 6., w, 20.), title, 13.5, Weight::Semibold, if on { accent_color() } else { WHITE });
+                text(ui, sub(b, 54., 26., w, 18.), &c.subtitle, 12., Weight::Regular, MUTED);
+                d.card_play(ui, r.id, sub(b, b.width() - 42., 7., 36., 36.), c, h)
+            });
+            return;
+        }
         let art = if flat { sub(b, 0., 0., b.height(), b.height()) } else { sub(b, 4., 4., ENTRY - 8., ENTRY - 8.) };
         self.card(ui, ("entry", n, &c.uri), b, c, self.card_target(c), (art, false), |d, ui, r, h| {
             ui.painter().fill(b, if flat { 4. } else { 10. }, Color::white(if flat { 0.1 + 0.1 * h } else { 0.07 + 0.06 * h }));

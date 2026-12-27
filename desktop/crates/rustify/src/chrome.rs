@@ -475,8 +475,11 @@ pub fn controls(ctx: &mut Context, w: &Window) {
 }
 
 /// Lume crystal icon matching the native title strip and Windows taskbar.
+pub const LUME_LOGO: &[u8] =
+    include_bytes!("../../../../android/app/src/main/res/drawable-nodpi/lume_crystal.png");
+
 pub fn app_icon() -> rust_glass::WindowIcon {
-    if let Ok(img) = image::load_from_memory(include_bytes!("../../../assets/rustify_logo.png")) {
+    if let Ok(img) = image::load_from_memory(LUME_LOGO) {
         let resized = img.resize_exact(64, 64, image::imageops::FilterType::Lanczos3).to_rgba8();
         return rust_glass::WindowIcon {
             width: 64,

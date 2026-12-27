@@ -19,6 +19,40 @@ fn ytm_err(msg: impl Into<String>) -> SpotifyError {
     SpotifyError::Io(std::io::Error::other(msg.into()))
 }
 
+fn is_video(endpoint: &Value) -> bool {
+    matches!(
+        endpoint["watchEndpoint"]["watchEndpointMusicSupportedConfigs"]
+            ["watchEndpointMusicConfig"]["musicVideoType"].as_str(),
+        Some("MUSIC_VIDEO_TYPE_OMV" | "MUSIC_VIDEO_TYPE_UGC" | "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC")
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn renders_watch_link_for_video_metadata_only() {
+    let endpoint = |kind| json!({
+        "watchEndpoint": {
+            "videoId": "clip-id_123",
+            "watchEndpointMusicSupportedConfigs": {
+                "watchEndpointMusicConfig": { "musicVideoType": kind }
+            }
+        }
+    });
+    let row = |kind| json!({
+        "flexColumns": [{
+            "musicResponsiveListItemFlexColumnRenderer": {
+                "text": { "runs": [{ "text": "Fixture", "navigationEndpoint": endpoint(kind) }] }
+            }
+        }]
+    });
+    let clip = parse_list_track(&row("MUSIC_VIDEO_TYPE_OMV")).unwrap();
+    assert_eq!(clip.youtube_clip_url().as_deref(), Some("https://www.youtube.com/watch?v=clip-id_123"));
+    let audio = parse_list_track(&row("MUSIC_VIDEO_TYPE_ATV")).unwrap();
+    assert!(audio.youtube_clip_url().is_none());
+    let invalid = Track { uri: "ytm:track:clip?id_123".into(), ..clip };
+    assert!(invalid.youtube_clip_url().is_none());
+}
+
 // ---------------------------------------------------------------------------
 // Public loaders
 
@@ -457,6 +491,7 @@ fn parse_top_result(r: &Value) -> Option<TopResult> {
             art,
             playable: true,
             explicit: has_explicit(&r["subtitleBadges"]),
+            youtube_video: is_video(nav),
             ..Default::default()
         };
         return Some(TopResult::Track(track));
@@ -784,6 +819,7 @@ fn parse_lockup_card(r: &Value) -> Option<Card> {
             duration_ms: 0,
             art: art.clone(),
             playable: true,
+            youtube_video: is_video(tap),
             ..Default::default()
         };
         return Some(Card {
@@ -850,6 +886,7 @@ fn parse_two_row_card(r: &Value) -> Option<Card> {
             art: art.clone(),
             playable: true,
             explicit: has_explicit(&r["subtitleBadges"]),
+            youtube_video: is_video(nav),
             ..Default::default()
         };
         return Some(Card {
@@ -923,15 +960,15 @@ fn parse_list_track(r: &Value) -> Option<Track> {
             .map(|c| &c["musicResponsiveListItemFlexColumnRenderer"]["text"])
     };
     let title = text(col(0)?)?;
+    let overlay = &r["overlay"]["musicItemThumbnailOverlayRenderer"]["content"]
+        ["musicPlayButtonRenderer"]["playNavigationEndpoint"];
     let video_id = r["playlistItemData"]["videoId"]
         .as_str()
         .or_else(|| {
             runs(col(0)?).find_map(|run| run["navigationEndpoint"]["watchEndpoint"]["videoId"].as_str())
         })
         .or_else(|| {
-            r["overlay"]["musicItemThumbnailOverlayRenderer"]["content"]
-                ["musicPlayButtonRenderer"]["playNavigationEndpoint"]["watchEndpoint"]["videoId"]
-                .as_str()
+            overlay["watchEndpoint"]["videoId"].as_str()
         })?;
     let mut artists = Vec::new();
     let mut album = None;
@@ -1020,6 +1057,10 @@ fn parse_list_track(r: &Value) -> Option<Track> {
         color: None,
         playable: true,
         explicit: has_explicit(&r["badges"]),
+        youtube_video: std::iter::once(overlay)
+            .chain(std::iter::once(&r["navigationEndpoint"]))
+            .chain(runs(col(0)?).map(|run| &run["navigationEndpoint"]))
+            .any(is_video),
         track_number,
         disc_number: 1,
         playcount,
@@ -1082,6 +1123,7 @@ fn parse_panel_item(r: &Value) -> Option<Track> {
         color: None,
         playable: true,
         explicit: has_explicit(&r["badges"]),
+        youtube_video: is_video(&r["navigationEndpoint"]),
         track_number: 0,
         disc_number: 1,
         playcount: None,

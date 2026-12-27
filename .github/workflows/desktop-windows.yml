@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing desktop tag to build and publish (e.g. v5.0.0-pc.2)'
+        description: 'Existing desktop tag to build and publish (e.g. v5.0.1-pc.1)'
         required: true
         type: string
 
@@ -63,7 +63,8 @@ jobs:
           if ($tag -notmatch '^v\d+\.\d+\.\d+-pc\.\d+$') {
             throw "Expected a desktop version tag (vX.Y.Z-pc.N)."
           }
-          $title = "Lume Desktop $tag · Windows x64 (.exe)"
+          $version = $tag -replace '^v', '' -replace '-pc\.\d+$', ''
+          $title = "Lume Desktop $version · Windows x64 (.exe)"
           $notes = "../docs/lume/RELEASE-$tag.md"
           if (-not (Test-Path $notes)) {
             throw "Add the release notes at $notes before publishing."

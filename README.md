@@ -24,7 +24,7 @@ As demonstrações foram gravadas com dados simulados na versão de desenvolvime
 - Busque dentro de álbuns e playlists, acompanhe as letras disponíveis e abra clipes reconhecidos no YouTube.
 - Compartilhe a reprodução no Discord com capa, ícone do serviço e progresso. A identificação **ADL** depende da configuração do aplicativo Discord.
 
-[Guia do desktop e configuração do Discord](desktop/LUME-DESKTOP.md) · [Notas do próximo lançamento para PC](docs/lume/RELEASE-v5.0.0-pc.2.md)
+[Guia do desktop e configuração do Discord](desktop/LUME-DESKTOP.md) · [Notas do Lume Desktop 5.0.1](docs/lume/RELEASE-v5.0.1-pc.1.md)
 
 ## Lume para Android
 

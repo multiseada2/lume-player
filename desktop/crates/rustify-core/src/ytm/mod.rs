@@ -2,6 +2,7 @@
 //! streaming audio, and lyrics types so both Spotify and YouTube Music share one UI.
 
 pub mod api;
+pub mod account;
 pub mod catalog;
 pub mod lyrics;
 pub mod stream;

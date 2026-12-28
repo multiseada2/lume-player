@@ -26,6 +26,8 @@ pub enum ExportOutcome {
 pub enum Event {
     Outputs(Vec<(String, String)>),
     Account(String, String),
+    YouTubeAuthorization(String),
+    YouTubeAccount { signing_in: bool, succeeded: bool },
     Saved(String, u64, bool),
     Page(Route, u64, Result<Arc<Page>, &'static str>),
     /// `Err(true)` if the server does not have the picture. The bool is true
@@ -58,6 +60,7 @@ pub enum Event {
 pub struct Jobs {
     pub api: ApiClient,
     pub ytm: rustify_core::YtmClient,
+    pub youtube_account: rustify_core::ytm::account::Account,
     pub service: Arc<std::sync::atomic::AtomicU8>,
     pub user: String,
     pub tx: mpsc::Sender<Event>,
@@ -83,6 +86,17 @@ impl Jobs {
     }
     pub fn send(&self, event: Event) {
         let _ = self.tx.send(event);
+    }
+    pub fn youtube_sign_in(&self, signing_in: bool) -> tokio::task::JoinHandle<()> {
+        let jobs = self.clone();
+        tokio::spawn(async move {
+            let result = if signing_in {
+                jobs.youtube_account.sign_in(|url| jobs.send(Event::YouTubeAuthorization(url))).await
+            } else {
+                jobs.youtube_account.sign_out().await
+            };
+            jobs.send(Event::YouTubeAccount { signing_in, succeeded: result.is_ok() });
+        })
     }
     /// Changes the display name of the signed-in listener.
     pub fn set_profile_name(&self, username: String, name: String) {
@@ -118,7 +132,7 @@ impl Jobs {
     pub fn load(&self, r: Route, id: u64) {
         let j = self.clone();
         let is_ytm = self.is_ytm();
-        if r == Route::Profile {
+        if r == Route::Profile && !is_ytm {
             let profile = self.clone();
             tokio::spawn(async move {
                 if let Ok((plan, market)) = actions::account_summary(&profile.api).await {
@@ -223,7 +237,7 @@ impl Jobs {
             Route::Search(q) => {
                 Page::Search(load_search(&pf, q).await?)
             }
-            Route::Library(_) if is_ytm => Page::Library(LibraryV3::default()),
+            Route::Library(_) if is_ytm => Page::Library(self.youtube_account.library().await?),
             Route::Library(f) => Page::Library(if f.is_empty() {
                 load_library_v3(&pf, user).await?
             } else {
@@ -255,7 +269,13 @@ impl Jobs {
                     })
                 }
                 _ => {
-                    let pl = ytm::catalog::load_playlist(&self.ytm, u).await?;
+                    let pl = match self.youtube_account.playlist(u).await {
+                        Ok(Some(playlist)) => playlist,
+                        Ok(None) => ytm::catalog::load_playlist(&self.ytm, u).await?,
+                        Err(account_error) => {
+                            ytm::catalog::load_playlist(&self.ytm, u).await.map_err(|_| account_error)?
+                        }
+                    };
                     self.remember_tracks(&pl.tracks);
                     Page::List(pl)
                 }
@@ -298,7 +318,7 @@ impl Jobs {
             }
             Route::Recents(_) if is_ytm => Page::Recent(RecentsPage::default()),
             Route::Recents(n) => Page::Recent(load_recents(&pf, *n, 50).await?),
-            Route::Profile | Route::Settings if is_ytm && self.user.is_empty() => {
+            Route::Profile | Route::Settings if is_ytm => {
                 Page::Profile(actions::UserProfile {
                     username: "youtube".into(),
                     display_name: "YouTube Music".into(),

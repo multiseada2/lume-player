@@ -156,7 +156,7 @@ mod imp {
     fn tip() -> String {
         TIP.lock()
             .map(|s| s.clone())
-            .unwrap_or_else(|_| "Rustify".into())
+            .unwrap_or_else(|_| "Lume".into())
     }
 
     fn icon_pixmap() -> Vec<Pixmap> {
@@ -191,7 +191,7 @@ mod imp {
         }
         #[zbus(property)]
         fn title(&self) -> String {
-            "Rustify".into()
+            "Lume".into()
         }
         #[zbus(property)]
         fn status(&self) -> String {
@@ -283,9 +283,9 @@ mod imp {
             let label = match id {
                 1 => {
                     if VISIBLE.load(Ordering::Relaxed) {
-                        tr("Hide Rustify")
+                        tr("Hide Lume")
                     } else {
-                        tr("Show Rustify")
+                        tr("Show Lume")
                     }
                 }
                 2 => {
@@ -297,7 +297,7 @@ mod imp {
                 }
                 3 => tr("Next track"),
                 4 => tr("Previous track"),
-                5 => tr("Quit Rustify"),
+                5 => tr("Quit Lume"),
                 _ => "",
             };
             p.insert("label".into(), sval(label));
@@ -631,7 +631,7 @@ mod imp {
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
         if let Some(button) = item.button(mtm) {
             button.setTitle(&NSString::from_str("♪"));
-            button.setToolTip(Some(&NSString::from_str("Rustify")));
+            button.setToolTip(Some(&NSString::from_str("Lume")));
         }
         let menu = NSMenu::new(mtm);
         menu.setAutoenablesItems(false);
@@ -640,7 +640,7 @@ mod imp {
         let visibility = menu_item(
             &menu,
             mtm,
-            crate::i18n::tr("Hide Rustify"),
+            crate::i18n::tr("Hide Lume"),
             sel!(toggleVisibility:),
             target,
         );
@@ -670,7 +670,7 @@ mod imp {
         let quit = menu_item(
             &menu,
             mtm,
-            crate::i18n::tr("Quit Rustify"),
+            crate::i18n::tr("Quit Lume"),
             sel!(quitRustify:),
             target,
         );
@@ -696,9 +696,9 @@ mod imp {
 
     fn sync_visibility(tray: &MacTray) {
         let label = if VISIBLE.load(Ordering::Relaxed) {
-            crate::i18n::tr("Hide Rustify")
+            crate::i18n::tr("Hide Lume")
         } else {
-            crate::i18n::tr("Show Rustify")
+            crate::i18n::tr("Show Lume")
         };
         tray.visibility.setTitle(&NSString::from_str(label));
     }
@@ -718,7 +718,7 @@ mod imp {
                 tray.previous
                     .setTitle(&NSString::from_str(crate::i18n::tr("Previous track")));
                 tray.quit
-                    .setTitle(&NSString::from_str(crate::i18n::tr("Quit Rustify")));
+                    .setTitle(&NSString::from_str(crate::i18n::tr("Quit Lume")));
             }
         });
     }
@@ -842,7 +842,7 @@ mod imp {
         data.hIcon = HICON(HICON_RAW.load(Ordering::Relaxed) as *mut _);
         let tip = TIP.lock().map(|s| s.clone()).unwrap_or_default();
         let tip = if tip.is_empty() {
-            "Rustify".to_owned()
+            "Lume".to_owned()
         } else {
             tip
         };
@@ -919,9 +919,9 @@ mod imp {
             menu,
             1,
             if visible {
-                tr("Hide Rustify")
+                tr("Hide Lume")
             } else {
-                tr("Show Rustify")
+                tr("Show Lume")
             },
         );
         menu_separator(menu);
@@ -937,7 +937,7 @@ mod imp {
         menu_item(menu, 3, tr("Next track"));
         menu_item(menu, 4, tr("Previous track"));
         menu_separator(menu);
-        menu_item(menu, 5, tr("Quit Rustify"));
+        menu_item(menu, 5, tr("Quit Lume"));
         let mut point = POINT::default();
         let _ = unsafe { GetCursorPos(&mut point) };
         unsafe {

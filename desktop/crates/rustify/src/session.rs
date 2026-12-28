@@ -234,6 +234,10 @@ impl Desk {
             return;
         }
         let prev = self.extra.service;
+        if let Some(presence) = &self.presence {
+            presence.clear();
+        }
+        self.v.last_presence = None;
         self.player.switch_service(prev.code(), next.code());
         let old_pages = std::mem::take(&mut self.pages);
         let old_route = std::mem::replace(&mut self.route, Route::home());
@@ -316,6 +320,7 @@ impl Desk {
         let jobs = Jobs {
             api,
             ytm: rustify_core::YtmClient::new(),
+            youtube_account: Default::default(),
             service: Arc::new(std::sync::atomic::AtomicU8::new(extra.service.code())),
             user: account.clone(),
             tx,
@@ -424,6 +429,7 @@ impl Desk {
             lab: Default::default(),
         };
         d.v.connect = d.connect.snapshot();
+        d.v.youtube_signed_in = d.jobs.youtube_account.initially_connected();
         if language_first || discord_migrated || new_id || search_history_migrated || !spotify_authed {
             d.save();
         }
@@ -431,7 +437,7 @@ impl Desk {
             d.jobs.dj_access();
         }
         if d.extra.discord && !cfg!(test) {
-            d.presence = discord::spawn()
+            d.reset_discord_presence()
         }
         if d.is_ytm() {
             for r in [Route::home(), Route::Profile, Route::library()] {
@@ -1423,14 +1429,24 @@ impl Desk {
         }
         self.scan()
     }
+    pub fn reset_discord_presence(&mut self) {
+        if let Some(old) = self.presence.take() {
+            old.clear();
+        }
+        self.v.last_presence = None;
+        if self.extra.discord && !cfg!(test) {
+            self.presence = discord::spawn(&self.extra.discord_application_id);
+        }
+    }
     pub fn sync_discord(&mut self) {
         if !self.extra.discord {
             return;
         }
         let Some(p) = &self.presence else { return };
-        let a = &self.audio;
+        let a = if self.is_ytm() { &self.local } else { &self.audio };
         let track = a.now_playing.as_ref().filter(|track| {
             track.narration.is_none()
+                && (!self.is_ytm() || !track.uri.starts_with("spotify:track:"))
                 && (a.playing || (a.paused && self.v.last_presence.as_ref()
                     .is_some_and(|(uri, _, _)| uri == &track.uri)))
         });
@@ -1473,12 +1489,12 @@ impl Desk {
             Some(t) => {
                 let artists = t.artist_names.trim();
                 if artists.is_empty() {
-                    format!("Rustify — {}", t.title)
+                    format!("Lume — {}", t.title)
                 } else {
-                    format!("Rustify — {} — {}", t.title, artists)
+                    format!("Lume — {} — {}", t.title, artists)
                 }
             }
-            None => "Rustify".into(),
+            None => "Lume".into(),
         };
         tray::status(&tip, a.is_playing());
     }
@@ -1774,6 +1790,32 @@ impl Desk {
             let Ok(evt) = self.rx.try_recv() else { break };
             match evt {
                 Event::Outputs(list) => self.v.outputs = Some(list),
+                Event::YouTubeAuthorization(url) if self.v.youtube_account_task.is_some() => {
+                    ctx.host_commands.push(HostCommand::OpenUrl(url));
+                }
+                Event::YouTubeAuthorization(_) => {}
+                Event::YouTubeAccount { signing_in, succeeded } => {
+                    self.v.youtube_account_task = None;
+                    if succeeded {
+                        self.v.youtube_signed_in = signing_in;
+                        let from_youtube = |r: &Route| matches!(r, Route::Library(_))
+                            || rustify_core::ytm::is_ytm_uri(r.uri());
+                        if self.is_ytm() {
+                            self.pages.retain(|r, _| !from_youtube(r));
+                            self.loading.retain(|r, _| !from_youtube(r));
+                            self.errors.retain(|r, _| !from_youtube(r));
+                            self.v.found = Default::default();
+                            self.reload(Route::library());
+                            if !signing_in && rustify_core::ytm::is_ytm_uri(self.route.uri()) {
+                                self.go(Route::library());
+                            }
+                        } else if let Some(pages) = self.service_pages.get_mut(&MusicService::YouTubeMusic) {
+                            pages.retain(|r, _| !from_youtube(r));
+                        }
+                    } else {
+                        ctx.toast(Some(Icon::Warning), tr("Couldn’t update the YouTube account. Try again."));
+                    }
+                }
                 Event::Account(plan, market) => {
                     self.v.plan = plan;
                     self.v.market = market;

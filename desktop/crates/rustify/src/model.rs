@@ -520,6 +520,7 @@ pub struct Extras {
     /// Songs played here, the latest first.
     pub played: Vec<RecentItem>,
     pub discord: bool,
+    pub discord_application_id: String,
     pub discord_migrated: bool,
     pub canvas: bool,
     pub reduce: bool,
@@ -831,6 +832,9 @@ pub struct View {
     pub credits: Option<credits::Modal>,
     pub logout: bool,
     pub login_spotify: bool,
+    pub youtube_signed_in: bool,
+    pub youtube_account_task: Option<tokio::task::JoinHandle<()>>,
+    pub discord_id_draft: Option<String>,
     pub proxy: proxy::Form,
     /// The proxy changed, so the session has to be built again.
     pub reconnect: bool,

@@ -1,10 +1,8 @@
 //! Discord Rich Presence (raw IPC over `\\.\pipe\discord-ipc-N` on Windows,
 //! Unix domain sockets on Linux/macOS).
 //!
-//! Desktop builds can set `LUME_DISCORD_CLIENT_ID` to their registered application.
-//! Existing installations and CLI diagnostics can use `RUSTIFY_DISCORD_CLIENT_ID`.
-//! Optional application logo asset key (e.g. `rustify_logo`) via
-//! `RUSTIFY_DISCORD_ASSET` or `%LOCALAPPDATA%\rustify\discord_asset.txt`.
+//! Lume uses its own registered Discord application ID, set in Settings or
+//! through `LUME_DISCORD_CLIENT_ID`.
 
 use crate::{catalog::Track, user_data::data_dir};
 use serde_json::{json, Value};
@@ -96,7 +94,7 @@ impl Source {
     fn badge(self) -> (&'static str, &'static str) {
         match self {
             Self::Spotify => ("Spotify", "https://www.google.com/s2/favicons?domain=spotify.com&sz=64"),
-            Self::YouTube => ("YouTube Music", "https://www.google.com/s2/favicons?domain=music.youtube.com&sz=64"),
+            Self::YouTube => ("YouTube Music", "https://www.gstatic.com/youtube/img/branding/favicon/favicon_48x48.png"),
         }
     }
 
@@ -162,8 +160,6 @@ impl DiscordPresence {
     }
 }
 
-/// Public application registered for Rustify's desktop Rich Presence.
-pub const DEFAULT_CLIENT_ID: &str = "1583970475883626640";
 const GITHUB_URL: &str = "https://github.com/multiseada2/lume-player";
 const LUME_LOGO: &str =
     "https://raw.githubusercontent.com/multiseada2/lume-player/v5.0.0-pc.1/android/app/src/main/res/drawable-nodpi/lume_crystal.png";
@@ -171,9 +167,7 @@ const LUME_LOGO: &str =
 pub fn configured_client_id() -> Option<String> {
     [
         std::env::var("LUME_DISCORD_CLIENT_ID").ok().as_deref(),
-        std::env::var("RUSTIFY_DISCORD_CLIENT_ID").ok().as_deref(),
         option_env!("LUME_DISCORD_CLIENT_ID"),
-        Some(DEFAULT_CLIENT_ID),
     ]
     .into_iter()
     .flatten()
@@ -183,7 +177,7 @@ pub fn configured_client_id() -> Option<String> {
 }
 
 pub fn configured_asset() -> Option<String> {
-    if let Ok(asset) = std::env::var("RUSTIFY_DISCORD_ASSET") {
+    if let Ok(asset) = std::env::var("LUME_DISCORD_ASSET") {
         let trimmed = asset.trim();
         if !trimmed.is_empty() {
             return Some(trimmed.to_string());
@@ -197,12 +191,17 @@ pub fn configured_asset() -> Option<String> {
 
 pub fn valid_client_id(id: &str) -> bool {
     let id = id.trim();
-    (17..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
+    id != "1583970475883626640"
+        && (17..=20).contains(&id.len())
+        && id.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Starts desktop Rich Presence using the configured application.
-pub fn spawn() -> Option<DiscordPresence> {
-    configured_client_id().map(|id| spawn_with_client_id(&id, configured_asset()))
+pub fn spawn(application_id: &str) -> Option<DiscordPresence> {
+    let id = valid_client_id(application_id)
+        .then(|| application_id.trim().to_owned())
+        .or_else(configured_client_id)?;
+    Some(spawn_with_client_id(&id, configured_asset()))
 }
 
 /// Performs only the IPC handshake (for diagnostics / CLI tests).
@@ -847,9 +846,8 @@ mod tests {
     }
 
     #[test]
-    fn built_in_application_id_is_valid() {
-        assert_eq!(DEFAULT_CLIENT_ID, "1583970475883626640");
-        assert!(valid_client_id(DEFAULT_CLIENT_ID));
+    fn upstream_application_id_is_rejected() {
+        assert!(!valid_client_id("1583970475883626640"));
     }
 
     #[test]
@@ -974,16 +972,17 @@ mod tests {
     #[test]
     #[ignore = "briefly sets and clears a diagnostic activity in Discord desktop"]
     fn live_discord_application() {
-        let mut pipe = imp::connect_and_handshake(DEFAULT_CLIENT_ID).expect("Discord READY");
+        let id = configured_client_id().expect("LUME_DISCORD_CLIENT_ID");
+        let mut pipe = imp::connect_and_handshake(&id).expect("Discord READY");
         let mut nonce = 1;
-        let mut activity = DiscordActivity::now("Rustify", "Rich Presence");
+        let mut activity = DiscordActivity::now("Lume", "Rich Presence");
         activity.end_timestamp = activity.start_timestamp.map(|s| s + 60);
         activity.link = Some("https://open.spotify.com/".into());
         let reply = send_activity(&mut pipe, pid(), Some(&activity), None, &mut nonce);
         let cleared = send_activity(&mut pipe, pid(), None, None, &mut nonce);
         let data = &reply.expect("SET_ACTIVITY rejected")["data"];
         assert!(cleared.is_ok(), "clear rejected");
-        assert_eq!(data["application_id"], DEFAULT_CLIENT_ID);
+        assert_eq!(data["application_id"], id);
         assert_eq!(data["type"], 2);
         assert!(data["assets"]["large_image"].is_string());
         let start = data["timestamps"]["start"].as_u64().unwrap();

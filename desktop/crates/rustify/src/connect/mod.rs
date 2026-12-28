@@ -59,24 +59,7 @@ fn diagnostic(event: &str, detail: u64) {
 }
 
 pub(super) fn device_name() -> &'static str {
-    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| {
-        let env = std::env::var("COMPUTERNAME")
-            .or_else(|_| std::env::var("HOSTNAME"))
-            .unwrap_or_default();
-        let env = env.trim();
-        if !env.is_empty() {
-            return env.to_owned();
-        }
-        #[cfg(not(windows))]
-        if let Ok(host) = std::fs::read_to_string("/etc/hostname") {
-            let host = host.trim();
-            if !host.is_empty() {
-                return host.to_owned();
-            }
-        }
-        "PC".to_owned()
-    })
+    "Lume"
 }
 
 fn device(id: &str, volume: f32) -> DeviceInfo {
@@ -1198,7 +1181,7 @@ impl Link {
             view,
             &cluster,
             &id,
-            Some(tr("Ready · Select Rustify in Spotify on your phone")),
+            Some(tr("Ready · Select Lume in Spotify on your phone")),
         );
         let (wire_tx, mut wire_rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
         let worker = self.client.clone();
@@ -1261,8 +1244,8 @@ impl Link {
                             last_state = Some(current);
                         }
                         set_status(view, if state.request.is_active {
-                            tr("Connected · Control Rustify from Spotify")
-                        } else { tr("Ready · Select Rustify in Spotify on your phone") });
+                            tr("Connected · Control Lume from Spotify")
+                        } else { tr("Ready · Select Lume in Spotify on your phone") });
                     } else {
                         if state.request.is_active && state.request.device.player_state.is_paused
                             && last_check.elapsed() >= Duration::from_secs(60) {
@@ -1554,6 +1537,7 @@ mod tests {
         let jobs = Jobs {
             api: ApiClient::from_session(&session),
             ytm: rustify_core::YtmClient::new(),
+            youtube_account: Default::default(),
             service: Default::default(),
             user: session.username().unwrap_or_default(),
             tx: mpsc::channel().0,

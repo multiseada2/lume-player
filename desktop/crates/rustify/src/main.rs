@@ -83,6 +83,20 @@ enum Auth {
     Ready(AuthSession),
     Approved(login::StoredSession),
 }
+#[derive(Clone, Copy, Default)]
+enum WindowPhase {
+    #[default]
+    Start,
+    Opening(f64),
+    Ready,
+    Confirm,
+    Closing(f64),
+    Quit,
+}
+
+const WINDOW_PHASE: &str = "lume-window-phase";
+const LOGO_TRANSITION: f64 = 0.42;
+
 struct Rustify {
     #[cfg(windows)]
     start_minimized: bool,
@@ -187,6 +201,81 @@ impl Rustify {
         }
     }
     /// Everything that is quick. The slow rest is in `closed`, once the window is gone.
+    fn window_transition(&mut self, ctx: &mut Context) -> bool {
+        let key = Id::new(WINDOW_PHASE);
+        let reduced = self.desk.as_ref().map_or(self.stored_reduce, |d| d.extra.reduce);
+        let mut phase = ctx.get::<WindowPhase>(key);
+        if matches!(phase, WindowPhase::Start) {
+            phase = if reduced || cfg!(test) { WindowPhase::Ready } else { WindowPhase::Opening(ctx.time) };
+            ctx.set(key, phase);
+        }
+        match phase {
+            WindowPhase::Opening(start) | WindowPhase::Closing(start) => {
+                let opening = matches!(phase, WindowPhase::Opening(_));
+                let progress = ((ctx.time - start) / LOGO_TRANSITION).clamp(0., 1.) as f32;
+                if progress >= 1. || reduced {
+                    ctx.set(key, if opening { WindowPhase::Ready } else { WindowPhase::Quit });
+                    if !opening {
+                        ctx.host_commands.push(HostCommand::Close);
+                    }
+                    return !opening;
+                }
+                let t = if opening { progress } else { 1. - progress };
+                let ease = t * t * (3. - 2. * t);
+                let area = ctx.screen;
+                ctx.background().fill(area, 0., Color::hex(0x100d18));
+                if let Some(glow) = self.glow {
+                    let light = Rect::from_center_size(area.center(), Vec2::splat(300.));
+                    ctx.background().image(light, 0., glow, UV, Color::hex(0xdaab65).fade(0.27 * ease));
+                }
+                region(ctx, "lume-logo-transition", area, |ui| {
+                    ui.opacity = ease;
+                    let center = area.center() + vec2(0., (1. - ease) * 12.);
+                    lume_logo(ui, Rect::from_center_size(center, Vec2::splat(76. + ease * 28.)));
+                });
+                ctx.request_repaint_after(Duration::from_millis(16));
+                true
+            }
+            WindowPhase::Confirm => {
+                let screen = ctx.screen;
+                ctx.background().fill(screen, 0., Color::hex(0x15111e));
+                let size = vec2(screen.width().min(388.) - 16., screen.height().min(242.) - 12.);
+                let area = Rect::from_center_size(screen.center(), size);
+                let mut choice = 0;
+                Panel::new("lume-close-dialog", area).padding(12.).corner(24.).order(Order::Modal).show(ctx, |ui| {
+                    let content = ui.available();
+                    let width = content.width();
+                    let h = (content.height() - 50.).max(0.) / 3.;
+                    center(ui, sub(content, 0., 0., width, 40.), tr("Close Lume?"), 19., Weight::Bold, WHITE);
+                    for (index, label) in ["Minimize Lume", "Quit Lume", "Cancel"].into_iter().enumerate() {
+                        let r = sub(content, 0., 42. + index as f32 * h, width, (h - 4.).max(0.));
+                        if pill(ui, ("close-action", index), r, tr(label), None, index == 0) {
+                            choice = index + 1;
+                        }
+                    }
+                });
+                if choice == 1 {
+                    ctx.set(key, WindowPhase::Ready);
+                    if tray::enabled() && self.desk.as_ref().is_none_or(|d| d.extra.close_behavior == CloseBehavior::MinimizeToTray) {
+                        ctx.hide_window();
+                        tray::set_visible(false);
+                    } else if let Some(window) = &self.window {
+                        window.set_minimized(true);
+                    }
+                } else if choice == 2 {
+                    ctx.set(key, WindowPhase::Closing(ctx.time));
+                } else if choice == 3 || ctx.input.take_key(Key::Escape) {
+                    ctx.set(key, WindowPhase::Ready);
+                }
+                if choice != 0 || matches!(ctx.get::<WindowPhase>(key), WindowPhase::Ready) {
+                    ctx.set_focus(None);
+                    ctx.request_repaint();
+                }
+                true
+            }
+            _ => false,
+        }
+    }
     fn shutdown(&mut self) {
         if let Some(d) = self.desk.as_mut() {
             d.save();
@@ -596,6 +685,12 @@ impl App for Rustify {
         if let Some(w) = self.window.as_deref() {
             self.mini.observe(w);
         }
+        if self.window_transition(ctx) {
+            if let Some(desk) = &mut self.desk {
+                desk.tick(ctx);
+            }
+            return;
+        }
         let mut drew_mini = false;
         if self.skin().is_none() {
             if let Some(d) = self.desk.as_mut() {
@@ -713,31 +808,20 @@ impl App for Rustify {
         }
     }
     fn close_requested(&mut self, ctx: &mut Context) -> bool {
-        if self.mini.active()
-            && !tray::exiting()
-            && self.desk.as_ref().is_none_or(|d| !d.updater.installed && !d.updater.restarting())
-        {
-            if let Some(w) = self.window.as_deref() { self.mini.exit(w); }
-            if let Some(d) = self.desk.as_mut() {
-                d.v.mini_artwork.clear(ctx);
-                d.v.mini_lyrics.clear();
-            }
+        let key = Id::new(WINDOW_PHASE);
+        let phase = ctx.get::<WindowPhase>(key);
+        let replacing = self.desk.as_ref().is_some_and(|d| d.updater.installed || d.updater.restarting());
+        if matches!(phase, WindowPhase::Quit) || replacing || tray::exiting() {
+            self.shutdown();
+            return true;
+        }
+        if !matches!(phase, WindowPhase::Closing(_) | WindowPhase::Confirm) {
+            ctx.close_popups();
             ctx.set_focus(None);
-            ctx.request_repaint();
-            return false;
+            ctx.set(key, WindowPhase::Confirm);
         }
-        let minimize = self.desk.as_ref().is_none_or(|d| {
-            d.extra.close_behavior == CloseBehavior::MinimizeToTray
-                && !d.updater.installed
-                && !d.updater.restarting()
-        });
-        if tray::enabled() && !tray::exiting() && minimize {
-            ctx.hide_window();
-            tray::set_visible(false);
-            return false;
-        }
-        self.shutdown();
-        true
+        ctx.request_repaint();
+        false
     }
 }
 fn run_app() -> Result<(), String> {

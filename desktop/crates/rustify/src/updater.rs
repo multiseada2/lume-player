@@ -11,8 +11,11 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const RELEASES_API: &str = "https://api.github.com/repos/Davidonchik/rustify/releases/latest";
+pub const CURRENT_VERSION: &str = match option_env!("LUME_DESKTOP_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+const RELEASES_API: &str = "https://api.github.com/repos/multiseada2/lume-player/releases?per_page=30";
 const MAX_UPDATE_BYTES: u64 = 400 * 1024 * 1024;
 
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -25,6 +28,8 @@ struct AssetJson {
 #[derive(Clone, Debug, serde::Deserialize)]
 struct ReleaseJson {
     tag_name: String,
+    #[serde(default)]
+    prerelease: bool,
     #[serde(default)]
     assets: Vec<AssetJson>,
 }
@@ -71,8 +76,8 @@ fn checksum_from_sums(text: &str, asset: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "windows")]
-fn asset_name(version: &str) -> String {
-    format!("Rustify-{version}-windows-x86_64.exe")
+fn asset_name(_version: &str) -> String {
+    "Lume-Desktop-Windows-x64.exe".into()
 }
 
 /// `APPIMAGE` is inherited, so it can belong to the program that started us.
@@ -91,25 +96,25 @@ fn appimage_of(exe: &Path, appimage: PathBuf, appdir: &Path) -> Option<PathBuf> 
 #[cfg(target_os = "linux")]
 fn asset_name(version: &str) -> String {
     if own_appimage().is_some() {
-        format!("Rustify-{version}-x86_64.AppImage")
+        format!("Lume-{version}-x86_64.AppImage")
     } else {
-        format!("Rustify-{version}-linux-x86_64")
+        format!("Lume-{version}-linux-x86_64")
     }
 }
 
 #[cfg(target_os = "macos")]
 fn asset_name(version: &str) -> String {
-    format!("Rustify-{version}-macos-universal.zip")
+    format!("Lume-{version}-macos-universal.zip")
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 fn asset_name(version: &str) -> String {
-    format!("Rustify-{version}-linux-x86_64")
+    format!("Lume-{version}-linux-x86_64")
 }
 
 fn http_client(seconds: u64) -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::ClientBuilder::from(rustify_core::proxy::client_builder())
-        .user_agent(format!("Rustify/{CURRENT_VERSION}"))
+        .user_agent(format!("Lume/{CURRENT_VERSION}"))
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(seconds))
         .build()
@@ -118,7 +123,7 @@ fn http_client(seconds: u64) -> Result<reqwest::blocking::Client, String> {
 
 fn fetch_latest() -> Result<Option<UpdateRelease>, String> {
     let client = http_client(18)?;
-    let release: ReleaseJson = client
+    let releases: Vec<ReleaseJson> = client
         .get(RELEASES_API)
         .header("Accept", "application/vnd.github+json")
         .header("Cache-Control", "no-cache")
@@ -128,11 +133,18 @@ fn fetch_latest() -> Result<Option<UpdateRelease>, String> {
         .map_err(|e| format!("update check: {e}"))?
         .json()
         .map_err(|e| format!("update check: {e}"))?;
+    let Some(release) = releases.into_iter().filter(|release| {
+        let version = release.tag_name.trim_start_matches(['v', 'V']);
+        !release.prerelease
+            && version.rsplit_once("-pc.").is_some_and(|(_, revision)| revision.parse::<u32>().is_ok())
+            && release.assets.iter().any(|asset| asset.name == asset_name(version))
+    }).max_by_key(|release| parse_version(&release.tag_name)) else {
+        return Ok(None);
+    };
     if !version_newer(&release.tag_name, CURRENT_VERSION) {
         return Ok(None);
     }
-    let tag = release.tag_name.trim().to_string();
-    let version = tag.trim_start_matches(['v', 'V']).to_string();
+    let version = release.tag_name.trim_start_matches(['v', 'V']).to_string();
     let wanted = asset_name(&version);
     let asset = release
         .assets
@@ -145,7 +157,7 @@ fn fetch_latest() -> Result<Option<UpdateRelease>, String> {
     let sums_asset = release
         .assets
         .iter()
-        .find(|a| a.name == "SHA256SUMS.txt")
+        .find(|a| a.name == format!("{}.sha256", asset.name) || a.name == "SHA256SUMS.txt")
         .ok_or(tr("release has no SHA256SUMS.txt"))?;
     let sums = client
         .get(&sums_asset.browser_download_url)
@@ -157,7 +169,6 @@ fn fetch_latest() -> Result<Option<UpdateRelease>, String> {
         .map_err(|e| format!("checksum download: {e}"))?;
     let sha256 = checksum_from_sums(&sums, &asset.name)
         .ok_or_else(|| format!("no checksum for {}", asset.name))?;
-    let _ = tag;
     Ok(Some(UpdateRelease {
         version,
         asset: asset.name.clone(),
@@ -392,7 +403,7 @@ fn mac_app_bundle() -> Result<PathBuf, String> {
             return Ok(ancestor.to_path_buf());
         }
     }
-    Err("Rustify is not running from a .app bundle".into())
+    Err("Lume is not running from a .app bundle".into())
 }
 
 #[cfg(any(target_os = "macos", all(test, unix)))]
@@ -469,7 +480,7 @@ fn finalize_update(r: &UpdateRelease, part: &Path) -> Result<StagedInstall, Stri
     let Some(found) = app else {
         let _ = fs::remove_dir_all(&extract);
         let _ = fs::remove_file(part);
-        return Err(tr("Update archive has no Rustify.app").into());
+        return Err(tr("Update archive has no Lume.app").into());
     };
     let new_app = work.join(format!("Rustify-{}.app", r.version));
     if new_app.exists() {
@@ -825,7 +836,7 @@ impl Updater {
         if let Some(r) = &self.offer {
             if self.closing_at.is_none() {
                 return tf(
-                    "Update available: Rustify {version}",
+                    "Update available: Lume {version}",
                     &[("version", &r.version)],
                 );
             }
@@ -887,7 +898,7 @@ impl Updater {
                     match result {
                         Ok(Ok(Some(release))) => {
                             self.status = tf(
-                                "Update available: Rustify {version}",
+                                "Update available: Lume {version}",
                                 &[("version", &release.version)],
                             );
                             self.offer = Some(release);
@@ -897,9 +908,9 @@ impl Updater {
                             self.ready = None;
                         }
                         Ok(Ok(None)) => {
-                            self.status = tr("Rustify is up to date").into();
+                            self.status = tr("Lume is up to date").into();
                             if self.manual {
-                                ctx.toast(Some(Icon::Check), tr("Rustify is up to date"));
+                                ctx.toast(Some(Icon::Check), tr("Lume is up to date"));
                             }
                         }
                         Ok(Err(_)) | Err(_) => {
@@ -1047,14 +1058,14 @@ impl Updater {
                     )
                 } else if ready {
                     tf(
-                        "Rustify {version}  ·  Download complete",
+                        "Lume {version}  ·  Download complete",
                         &[("version", &release.version)],
                     )
                 } else if let Some(problem) = &failed {
                     problem.clone()
                 } else {
                     tf(
-                        "Rustify {version}  ·  {size} MB",
+                        "Lume {version}  ·  {size} MB",
                         &[
                             ("version", &release.version),
                             ("size", &format!("{:.1}", release.size as f64 / 1_000_000.)),
@@ -1410,7 +1421,7 @@ impl News {
                 let a = ui.available();
                 welcome_header(
                     ui,
-                    tr("Rustify updated"),
+                    tr("Lume updated"),
                     &tf("What’s new in {version}", &[("version", CURRENT_VERSION)]),
                     t,
                     false,

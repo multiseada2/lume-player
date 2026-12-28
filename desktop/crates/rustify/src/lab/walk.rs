@@ -1824,7 +1824,7 @@ async fn equalizer_in_small_windows() {
         w.desk().v.connect = crate::connect::ConnectState { enabled: true, connected: true, cluster: Some(cluster), ..Default::default() };
         w.wait().await;
         w.save(&format!("9d-equalizer-{tag}-remote"));
-        w.click("Play on Rustify to see the spectrum");
+        w.click("Play on Lume to see the spectrum");
         assert!(w.desk().v.pane == Pane::Connect);
     }
 }
@@ -1903,7 +1903,7 @@ async fn switch_to_brazilian_portuguese() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
 async fn settings_at_every_size() {
-    const CLOSE: &str = "Close button should minimize the Rustify window";
+    const CLOSE: &str = "Minimize Lume to the tray";
     for (size, tag) in [(SMALL, "small"), (NORMAL, "normal"), (WIDE, "wide"), ((2560, 1400), "huge")] {
         let mut w = Walk::playing(size).await;
         w.go(Route::Settings).await;

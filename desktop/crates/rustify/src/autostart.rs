@@ -3,7 +3,7 @@ use std::{io, path::Path};
 use windows_registry::CURRENT_USER;
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const NAME: &str = "Rustify";
+const NAME: &str = "Rustify"; // Preserve the startup entry used by earlier desktop builds.
 const NORMAL: &str = "--autostart";
 const MINIMIZED: &str = "--autostart-minimized";
 

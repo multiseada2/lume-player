@@ -9,9 +9,10 @@ fn player_file(path: &std::path::Path) -> bool {
     let name = path.to_string_lossy().to_ascii_lowercase();
     let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
     name.strip_suffix(".exe")
-        .and_then(|name| name.strip_prefix("rustify"))
+        .and_then(|name| name.strip_prefix("lume").or_else(|| name.strip_prefix("rustify")))
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', ' ', '(', '_', '.']))
         && !name.starts_with("rustify-cli")
+        && !name.starts_with("lume-cli")
 }
 
 #[cfg(windows)]
@@ -131,7 +132,7 @@ mod imp {
         let mut text = [0u16; 64];
         let len = GetWindowTextW(hwnd, &mut text);
         if len > 0
-            && String::from_utf16_lossy(&text[..len as usize]) == "Rustify"
+            && matches!(String::from_utf16_lossy(&text[..len as usize]).as_str(), "Lume" | "Rustify")
             && is_player(window_pid(hwnd))
             && !search.found.contains(&hwnd)
         {
@@ -305,7 +306,7 @@ mod imp {
             }
         }
         if failed {
-            Err(crate::i18n::tr("Couldn’t close the open Rustify window.").into())
+            Err(crate::i18n::tr("Couldn’t close the open Lume window.").into())
         } else {
             Ok(selected.len())
         }
@@ -369,14 +370,14 @@ mod imp {
                 return true;
             }
             for (bin, args) in [
-                ("wmctrl", vec!["-a", "Rustify"]),
+                ("wmctrl", vec!["-a", "Lume"]),
                 (
                     "xdotool",
                     vec![
                         "search",
                         "--onlyvisible",
                         "--name",
-                        "^Rustify$",
+                        "^Lume$",
                         "windowactivate",
                         "--sync",
                     ],

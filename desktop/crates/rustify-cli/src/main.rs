@@ -80,10 +80,13 @@ async fn main() {
     }
     if args[0] == "discord-test" {
         use rustify_core::discord;
-        let details = args.get(1).map(String::as_str).unwrap_or("Rustify");
+        let details = args.get(1).map(String::as_str).unwrap_or("Lume");
         let state = args.get(2).map(String::as_str).unwrap_or("Test activity");
         let secs = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(2);
-        let client_id = discord::configured_client_id().expect("Discord application ID");
+        let Some(client_id) = discord::configured_client_id() else {
+            eprintln!("Set LUME_DISCORD_CLIENT_ID to the Lume application ID.");
+            std::process::exit(1);
+        };
         let presence = discord::spawn_with_client_id(&client_id, discord::configured_asset());
         presence.set(discord::DiscordActivity::now(details, state));
         let until = std::time::Instant::now() + std::time::Duration::from_secs(8);

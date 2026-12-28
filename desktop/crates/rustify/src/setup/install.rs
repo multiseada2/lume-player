@@ -13,7 +13,7 @@ use windows::{
 };
 use windows_registry::{Transaction, CURRENT_USER};
 
-const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Rustify";
+const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Lume";
 const TRAILER: &[u8; 16] = b"Rustify.Setup.v1";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -33,7 +33,7 @@ fn copy_payload(source: &Path, dest: &Path) -> Result<()> {
     input.rewind()?;
     let mut output = File::create_new(dest)?;
     if io::copy(&mut input.take(size), &mut output)? != size {
-        return Err(tr("Incomplete installer. Download Rustify again.").into());
+        return Err(tr("Incomplete installer. Download Lume again.").into());
     }
     output.sync_all()?;
     Ok(())
@@ -50,7 +50,7 @@ fn folder(id: &GUID) -> Result<PathBuf> {
 
 pub fn registered() -> Option<PathBuf> {
     let key = CURRENT_USER.open(KEY).ok()?;
-    Some(PathBuf::from(key.get_string("InstallLocation").ok()?).join("Rustify.exe"))
+    Some(PathBuf::from(key.get_string("InstallLocation").ok()?).join("Lume.exe"))
 }
 
 // Shell links expand DOS short names. The target itself may already have
@@ -79,7 +79,7 @@ pub fn downloads_dir() -> Option<PathBuf> {
 pub fn default_dir() -> PathBuf {
     folder(&FOLDERID_LocalAppData)
         .unwrap_or_else(|_| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()))
-        .join(r"Programs\Rustify")
+        .join(r"Programs\Lume")
 }
 
 pub fn sync_version(exe: &Path) -> bool {
@@ -126,7 +126,7 @@ fn take_dead_link(path: &Path) -> Result<Option<Vec<u8>>> {
         return Ok(None);
     }
     let target = link_target(path)?;
-    if target.exists() || !target.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Rustify.exe")) {
+    if target.exists() || !target.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Lume.exe")) {
         return Ok(None);
     }
     let link = fs::read(path)?;
@@ -143,7 +143,7 @@ fn shortcut(path: &Path, exe: &Path, create: bool) -> Result<bool> {
             let ours = same_target(&link_target(path)?, exe);
             if create && !ours {
                 return Err(
-                    tr("A different Rustify shortcut already exists. Rename it first.").into(),
+                    tr("A different Lume shortcut already exists. Rename it first.").into(),
                 );
             }
             if !create && ours {
@@ -172,17 +172,17 @@ impl Locations {
     fn user(desktop: bool) -> Result<Self> {
         Ok(Self {
             key: KEY.into(),
-            menu: folder(&FOLDERID_Programs)?.join("Rustify.lnk"),
+            menu: folder(&FOLDERID_Programs)?.join("Lume.lnk"),
             desktop: desktop
                 .then(|| folder(&FOLDERID_Desktop))
                 .transpose()?
-                .map(|p| p.join("Rustify.lnk")),
+                .map(|p| p.join("Lume.lnk")),
         })
     }
 
     fn install(&self, source: &Path, dir: &Path) -> Result<()> {
         let _apt = apartment()?;
-        let exe = dir.join("Rustify.exe");
+        let exe = dir.join("Lume.exe");
         let txn = Transaction::new()?;
         let key = CURRENT_USER
             .options()
@@ -213,7 +213,7 @@ impl Locations {
         super::drives::check_space(dir, source.metadata()?.len())?;
         fs::create_dir_all(dir)?;
         let stage = dir.join(format!("{}.tmp", uuid::Uuid::new_v4()));
-        let backup = dir.join(format!("Rustify.exe.{}.previous", uuid::Uuid::new_v4()));
+        let backup = dir.join(format!("Lume.exe.{}.previous", uuid::Uuid::new_v4()));
         let mut saved = false;
         let mut placed = false;
         let mut created = Vec::new();
@@ -235,8 +235,8 @@ impl Locations {
                     created.push((link, None));
                 }
             }
-            key.set_string("DisplayName", "Rustify")?;
-            key.set_string("Publisher", "Rustify")?;
+            key.set_string("DisplayName", "Lume")?;
+            key.set_string("Publisher", "Lume")?;
             key.set_string("DisplayVersion", CURRENT_VERSION)?;
             key.set_string("InstallLocation", dir.to_string_lossy())?;
             key.set_string("DisplayIcon", format!("\"{}\",0", exe.display()))?;
@@ -298,13 +298,13 @@ pub fn install(dir: &Path, desktop: bool) -> std::result::Result<(), String> {
         Locations::user(desktop)?.install(&source, &dir)?;
         crate::instance::close_running(None).map_err(|error| {
             tf(
-                "Rustify is installed. Close the open app and start Rustify again. {error}",
+                "Lume is installed. Close the open app and start Lume again. {error}",
                 &[("error", &error.to_string())],
             )
         })?;
         if old_link {
             if let (Ok(_apt), Ok(folder)) = (apartment(), folder(&FOLDERID_Desktop)) {
-                let _ = shortcut(&folder.join("Rustify.lnk"), &dir.join("Rustify.exe"), false);
+                let _ = shortcut(&folder.join("Lume.lnk"), &dir.join("Lume.exe"), false);
             }
         }
         Ok(())
@@ -376,7 +376,7 @@ mod tests {
         let id = uuid::Uuid::new_v4();
         let tmp = std::env::temp_dir().join(format!("Rustify test {id}"));
         let dir = tmp.join("Музыка & Rustify");
-        let exe = dir.join("Rustify.exe");
+        let exe = dir.join("Lume.exe");
         fs::create_dir_all(&dir)?;
         let setup = tmp.join("Renamed.exe");
         let payload = b"Portable test file, no trailer";
@@ -431,9 +431,9 @@ mod tests {
             assert_eq!(fs::read(&desktop)?, b"foreign shortcut");
             fs::remove_file(&desktop)?;
             locations.install(&setup, &moved)?;
-            let exe = moved.join("Rustify.exe");
+            let exe = moved.join("Lume.exe");
             assert_eq!(fs::read(&exe)?, payload);
-            assert_eq!(fs::read(tmp.join("Unplugged").join("Rustify.exe"))?, payload, "the old copy is left alone");
+            assert_eq!(fs::read(tmp.join("Unplugged").join("Lume.exe"))?, payload, "the old copy is left alone");
             let _apt = apartment()?;
             assert!(same_target(&link_target(&locations.menu)?, &exe));
             shortcut(&desktop, &exe, false)?;

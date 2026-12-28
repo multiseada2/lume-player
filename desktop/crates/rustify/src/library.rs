@@ -718,6 +718,12 @@ impl Desk {
         }
         let items = if root { self.found(false) } else { self.sorted(2, route, None, String::new()) }.unwrap_or_default();
         if items.is_empty() {
+            if root && self.is_ytm() && !self.v.youtube_signed_in {
+                if state(ui, Icon::Library, tr("YouTube Music account"), "", Some((tr("Settings"), Icon::User))) {
+                    self.go(Route::Settings);
+                }
+                return;
+            }
             let (title, hint) = if root {
                 (tr("Nothing here"), tr("Choose another filter, or clear the search"))
             } else {
@@ -1339,7 +1345,35 @@ impl Desk {
                 ui.ctx.request_repaint();
             }
         }
-        if !searching {
+        if !searching && self.is_ytm() {
+            ui.space(8.);
+            group(ui, tr("YouTube Music account"));
+            if self.v.youtube_account_task.is_some() {
+                note(ui, tr("Finish sign-in in your browser…"));
+            } else if self.v.youtube_signed_in || self.jobs.youtube_account.configured() {
+                let signed_in = self.v.youtube_signed_in;
+                let label = if signed_in { tr("Sign out") } else { tr("Sign in with Google") };
+                let area = row(ui, 44.);
+                if pill(ui, "youtube-account", area, label, None, signed_in) {
+                    self.v.youtube_account_task = Some(self.jobs.youtube_sign_in(!signed_in));
+                }
+                if signed_in {
+                    note(ui, tr("Connected to YouTube Music"));
+                }
+            } else {
+                note(ui, tr("YouTube sign-in is not configured in this build."));
+                let area = row(ui, 44.);
+                if pill(ui, "youtube-library-web", area, tr("Open my YouTube Music playlists"), None, false) {
+                    ui.ctx.host_commands.push(HostCommand::OpenUrl(
+                        "https://music.youtube.com/library/playlists".into(),
+                    ));
+                }
+            }
+            let area = row(ui, 44.);
+            if pill(ui, "youtube-web", area, tr("Open YouTube"), None, false) {
+                ui.ctx.host_commands.push(HostCommand::OpenUrl("https://www.youtube.com/".into()));
+            }
+        } else if !searching {
             ui.space(8.);
             let a = row(ui, 94.);
             surface(ui, a, 23., 0.);
@@ -1606,7 +1640,7 @@ impl Desk {
             note(ui, tr(&self.connect.status()));
             note(
                 ui,
-                tr("Connect uses a private Spotify session, so Discord shows only Rustify."),
+                tr("Connect uses a private Spotify session, so Discord shows only Lume."),
             );
         }
         if !searching { group(ui, tr("Appearance")); }
@@ -1719,18 +1753,10 @@ impl Desk {
         #[cfg(not(windows))]
         if !searching { group(ui, tr("Window")); }
         let minimize = self.extra.close_behavior == CloseBehavior::MinimizeToTray;
-        if self.setting_switch(ui, tr("Close button should minimize the Rustify window"), minimize) {
+        if self.setting_switch(ui, tr("Minimize Lume to the tray"), minimize) {
             self.extra.close_behavior = if minimize { CloseBehavior::Quit } else { CloseBehavior::MinimizeToTray };
             self.save();
         }
-        note(
-            ui,
-            match (tray::enabled(), minimize) {
-                (false, _) => tr("This desktop has no tray, so closing the window quits Rustify."),
-                (true, true) => tr("Rustify keeps playing and waits in the tray."),
-                (true, false) => tr("Closing the window quits Rustify."),
-            },
-        );
         if !searching { group(ui, tr("Lyrics")); }
         let b = self.setting(ui, tr("Text size"));
         let lyric_sizes = [tr("Small"), tr("Normal"), tr("Large")];
@@ -1797,13 +1823,30 @@ impl Desk {
         if !searching { group(ui, tr("Discord Rich Presence")); }
         if self.setting_switch(ui, tr("Share listening activity"), self.extra.discord) {
             self.extra.discord ^= true;
-            if self.extra.discord {
-                self.presence = discord::spawn()
-            } else if let Some(p) = self.presence.take() {
-                p.clear()
-            }
-            self.v.last_presence = None;
+            self.reset_discord_presence();
             self.save();
+        }
+        if !searching {
+            let a = row(ui, 44.);
+            let label = tr("Save");
+            let save = button_width(ui, label, 13., 26., 74.);
+            let draft = self.v.discord_id_draft.get_or_insert_with(|| self.extra.discord_application_id.clone());
+            let field = sub(a, 0., 0., (a.width() - save - 8.).max(0.), 38.);
+            let response = ui.in_rect("discord-application-id", field, |ui| {
+                ui.add(TextEdit::new(draft).hint(tr("Discord application ID")).width(field.width()))
+            });
+            ui.ctx.access_label(response.id, tr("Discord application ID"));
+            self.v.editing |= response.focused;
+            let id = draft.trim();
+            let valid = id.is_empty() || discord::valid_client_id(id);
+            let b = sub(a, a.width() - save, 2., save, 34.);
+            if ui.add_enabled(valid && id != self.extra.discord_application_id, |ui| {
+                pill(ui, "save-discord-id", b, label, None, false)
+            }) {
+                self.extra.discord_application_id = id.to_owned();
+                self.reset_discord_presence();
+                self.save();
+            }
         }
         note(
             ui,
@@ -1816,7 +1859,7 @@ impl Desk {
                     tr("Waiting for the Discord desktop app.")
                 }
             } else if self.extra.discord {
-                tr("Waiting for the Discord desktop app.")
+                tr("Set the Lume application ID to share on Discord.")
             } else {
                 tr("Sharing is off.")
             },
@@ -1885,13 +1928,13 @@ impl Desk {
                 text(ui, sub(a, x + 102., 0., half - 110., 26.), tr(what), 14., Weight::Regular, MUTED);
             }
         }
-        if !searching { group(ui, tr("About Rustify")); }
-        if !searching || settings_hit_any(&q, &["About Rustify", "debug", "update", "license", "version", "bug"]) {
+        if !searching { group(ui, tr("About Lume")); }
+        if !searching || settings_hit_any(&q, &["About Lume", "debug", "update", "license", "version", "bug"]) {
             if searching {
                 settings_mark();
             }
             let about = tf(
-                "Rustify {version} is independent of Spotify AB.",
+                "Lume {version} is independent of Spotify AB.",
                 &[("version", updater::CURRENT_VERSION)],
             );
             note(ui, &about);
@@ -2022,7 +2065,7 @@ impl Desk {
         use crate::autostart::Mode;
         let modes = [Mode::Off, Mode::Normal, Mode::Minimized];
         let labels = [tr("No"), tr("Yes"), tr("Minimized")];
-        let b = self.setting_with(ui, tr("Launch Rustify on Windows startup"), 158.);
+        let b = self.setting_with(ui, tr("Launch Lume on Windows startup"), 158.);
         // Refresh external changes without querying the registry every frame.
         let current = match self.startup {
             Some((at, mode)) if at.elapsed() < Duration::from_secs(1) => mode,

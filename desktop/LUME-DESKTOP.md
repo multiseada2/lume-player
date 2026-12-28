@@ -13,13 +13,21 @@ Na primeira vez que você abre o Lume Desktop, ele usa o português do Brasil se
   - Decodificação nativa de AAC/fMP4 e HLS ADTS no mesmo pipeline Symphonia do Spotify (com Equalizador, efeitos, Spectrum e cache em disco).
   - Filas, faixa atual e posição salvas e restauradas de forma independente ao alternar entre Spotify e YouTube Music.
 
-## Discord Rich Presence (ADL)
+## Discord Rich Presence
 
-1. Crie um aplicativo chamado **ADL** no [Discord Developer Portal](https://discord.com/developers/applications) e copie o **Application ID**.
-2. Defina `LUME_DISCORD_CLIENT_ID` com esse ID. Para gerar o executável de release com ADL, use uma variável de repositório com esse nome em **GitHub → Settings → Secrets and variables → Actions → Variables**. Para compilações locais ou para testar uma instalação, use a variável de ambiente. Sem um ID configurado, o app usa o aplicativo legado do Rustify.
-3. Abra o Discord desktop. No Lume, habilite **Configurações → Discord Rich Presence → Compartilhar atividade de reprodução**. A visibilidade segue as configurações de privacidade do Discord.
+Crie um aplicativo chamado **Lume** no [Discord Developer Portal](https://discord.com/developers/applications). Copie o **Application ID** e cole em **Configurações → Discord Rich Presence** no Lume. Para configurar o padrão das releases, defina a variável de repositório `LUME_DISCORD_CLIENT_ID` nas configurações do GitHub Actions. O Discord desktop precisa estar aberto e a exibição de atividade segue as configurações de privacidade da sua conta.
 
-O Discord recebe a capa, o ícone da fonte, o título e o artista ou canal. Durante a pausa, o progresso some e a faixa recebe o indicador de pausa. O progresso volta ao retomar. Para testar a configuração no PowerShell, execute `$env:LUME_DISCORD_CLIENT_ID = "SEU_APPLICATION_ID"` antes de iniciar o Lume no mesmo terminal.
+A atividade usa a capa, o título e o ícone do serviço em reprodução. Até configurar o ID do Lume, o app deixa o compartilhamento inativo.
+
+## Conta do YouTube
+
+No modo YouTube Music, **Configurações → Conta do YouTube Music** tem atalhos para sua biblioteca oficial e o YouTube normal. Ao abrir esses atalhos, entre com sua conta na página do Google. A disponibilidade de reprodução sem anúncios é definida pela sua assinatura no YouTube.
+
+Para carregar suas playlists dentro do Lume, o responsável pelo build precisa cadastrar um cliente OAuth do tipo **Aplicativo para computador** e ativar a **YouTube Data API v3** no Google Cloud. Configure o JSON do cliente no ambiente com `LUME_GOOGLE_OAUTH_FILE`, ou use o segredo `LUME_GOOGLE_OAUTH_JSON` no GitHub Actions para o cliente desktop. O Lume então oferece **Entrar com o Google**, solicita acesso somente de leitura e guarda a sessão no dispositivo. O acesso cobre as playlists disponibilizadas pela API da conta.
+
+## Abertura, saída e atualização
+
+O cristal do Lume anima ao abrir e faz o movimento inverso ao sair. O X abre uma escolha entre sair, minimizar e cancelar. Reduzir movimento desativa a animação. O atualizador busca releases de PC no GitHub do Lume e confere o checksum publicado antes de instalar.
 
 ## Alterações inspiradas no Aeri
 

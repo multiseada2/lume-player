@@ -31,7 +31,7 @@ pub fn text(ctx: &Context, window: Option<&Window>, frame: &FrameInfo, extra: &E
     let s = system();
     let gib = |bytes: Option<u64>| known(bytes.map(|b| format!("{:.1} GiB", b as f64 / (1u64 << 30) as f64)));
     let ms = |t: f32| format!("{t:.1} ms");
-    let mut out = format!("**Rustify** {}\n\n", build());
+    let mut out = format!("**Lume** {}\n\n", build());
     let mut line = |name: &str, value: String| out += &format!("- {name}: {value}\n");
     line("OS", known(s.os));
     if cfg!(target_os = "linux") {

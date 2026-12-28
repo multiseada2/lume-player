@@ -170,6 +170,8 @@ impl DiscordPresence {
     }
 }
 
+pub const LUME_APPLICATION_ID: &str = "1587191792527482924";
+
 const GITHUB_URL: &str = "https://github.com/multiseada2/lume-player";
 const LUME_LOGO: &str =
     "https://raw.githubusercontent.com/multiseada2/lume-player/v5.0.0-pc.1/android/app/src/main/res/drawable-nodpi/lume_crystal.png";
@@ -178,6 +180,7 @@ pub fn configured_client_id() -> Option<String> {
     [
         std::env::var("LUME_DISCORD_CLIENT_ID").ok().as_deref(),
         option_env!("LUME_DISCORD_CLIENT_ID"),
+        Some(LUME_APPLICATION_ID),
     ]
     .into_iter()
     .flatten()
@@ -885,6 +888,8 @@ mod tests {
 
     #[test]
     fn validates_client_id() {
+        assert!(valid_client_id(LUME_APPLICATION_ID));
+        assert_eq!(LUME_APPLICATION_ID, "1587191792527482924");
         assert!(valid_client_id("302050872383242240"));
         assert!(valid_client_id("123456789012345678"));
         assert!(!valid_client_id("12345"));

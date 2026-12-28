@@ -29,7 +29,7 @@ jobs:
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:LUME_DISCORD_CLIENT_ID)) {
-            Write-Warning "No Lume Discord application ID configured for this build; configure it in Lume Settings."
+            Write-Warning "Using the registered Lume application ID embedded in the source."
           } else {
             Write-Output "Discord application ID is supplied to the build."
           }

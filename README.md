@@ -5,7 +5,7 @@
 
 Player de música para **Windows e Android** com cores da capa, letras, filas e efeitos de áudio.
 
-**[Baixar para Windows x64 · Português (Brasil)](https://github.com/multiseada2/lume-player/releases/tag/v5.0.3-pc.1)** · **[Baixar o APK para Android ARM64](https://github.com/multiseada2/lume-player/releases/download/v5.0.0/Lume-5.0.0-arm64.apk)** · [Todas as versões](https://github.com/multiseada2/lume-player/releases)
+**[Baixar para Windows x64 · Português (Brasil)](https://github.com/multiseada2/lume-player/releases/tag/v5.0.4-pc.1)** · **[Baixar o APK para Android ARM64](https://github.com/multiseada2/lume-player/releases/download/v5.0.0/Lume-5.0.0-arm64.apk)** · [Todas as versões](https://github.com/multiseada2/lume-player/releases)
 
 Windows 10/11 x64 · Android 8+ ARM64
 </div>
@@ -24,7 +24,7 @@ As demonstrações foram gravadas com dados simulados na versão de desenvolvime
 - Busque dentro de álbuns e playlists, acompanhe as letras disponíveis e abra clipes reconhecidos no YouTube.
 - Compartilhe a reprodução no Discord com capa, ícone do serviço e progresso. A identificação **ADL** depende da configuração do aplicativo Discord.
 
-[Guia do desktop e configuração do Discord](desktop/LUME-DESKTOP.md) · [Notas do Lume Desktop 5.0.3](docs/lume/RELEASE-v5.0.3-pc.1.md)
+[Guia do desktop e configuração do Discord](desktop/LUME-DESKTOP.md) · [Notas do Lume Desktop 5.0.4](docs/lume/RELEASE-v5.0.4-pc.1.md)
 
 ## Lume para Android
 

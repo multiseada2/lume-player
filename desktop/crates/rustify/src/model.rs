@@ -12,6 +12,7 @@ pub enum Route {
     Item(String, u64),
     Recents(u64),
     Files,
+    YouTubeVideos,
     Settings,
     Profile,
     Lyrics(String),
@@ -505,6 +506,8 @@ pub enum AmbientMotion {
     #[default]
     Drift,
     Pulse,
+    Orbit,
+    Wave,
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -874,6 +877,8 @@ pub struct View {
     /// Kind of results the search page is narrowed to.
     pub search_kind: &'static str,
     pub search_filter: usize,
+    pub youtube_video_query: String,
+    pub youtube_video_editing: bool,
     pub collection_query: String,
     /// When the current UI language was picked, for the fade/slide swap.
     pub lang_at: f64,

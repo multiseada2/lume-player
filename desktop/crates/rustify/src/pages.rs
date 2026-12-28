@@ -163,6 +163,42 @@ fn day(stamp: &str, year: bool) -> String {
     let month = MONTHS[m - 1];
     if year { format!("{month} {d}, {y}") } else { format!("{month} {d}") }
 }
+fn youtube_destination(input: &str) -> reqwest::Url {
+    let input = input.trim();
+    if let Ok(url) = reqwest::Url::parse(input) {
+        let supported = match url.host_str() {
+            Some("youtube.com" | "www.youtube.com" | "m.youtube.com") =>
+                matches!(url.path(), "/watch" | "/playlist") || url.path().starts_with("/shorts/"),
+            Some("youtu.be") => url.path().strip_prefix('/').is_some_and(|id| {
+                id.len() == 11 && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+            }),
+            _ => false,
+        };
+        if supported && url.scheme() == "https" && url.port().is_none()
+            && url.username().is_empty() && url.password().is_none()
+        {
+            return url;
+        }
+    }
+    let mut url = reqwest::Url::parse("https://www.youtube.com/").expect("valid YouTube origin");
+    if !input.is_empty() {
+        url.set_path("/results");
+        url.query_pairs_mut().append_pair("search_query", input);
+    }
+    url
+}
+
+#[test]
+fn youtube_videos_open_only_supported_links_or_encoded_search() {
+    let short = "https://youtu.be/abcdefghijk?t=45";
+    assert_eq!(youtube_destination(short).as_str(), short);
+    let redirected = youtube_destination("https://www.youtube.com/redirect?q=https://example.com");
+    assert_eq!(redirected.path(), "/results");
+    let search = youtube_destination("música & vídeo");
+    assert_eq!(search.query_pairs().next().unwrap().1, "música & vídeo");
+    assert_eq!(youtube_destination(" ").as_str(), "https://www.youtube.com/");
+}
+
 /// Compact cards next to each other.
 fn columns(ui: &Ui) -> usize {
     (ui.available_width() / 310.).floor().clamp(2., 4.) as usize
@@ -189,6 +225,7 @@ impl Desk {
         let covers = matches!((route, p), (Route::Home(_), _) | (_, Some(Page::Library(_) | Page::Search(..) | Page::Recent(_) | Page::Browse(_) | Page::User(_) | Page::Cards(_))));
         let draw = |ui: &mut Ui| match (route, p) {
             (Route::Settings, _) => self.settings(ui),
+            (Route::YouTubeVideos, _) if self.is_ytm() => self.youtube_videos(ui),
             (Route::Home(id), _) => self.home(ui, route, id, p),
             (_, None) => self.pending(ui, route),
             (Route::Recents(from), Some(Page::Recent(r))) => self.recents(ui, *from, r),
@@ -928,7 +965,44 @@ impl Desk {
 
     // ----- home, recents, people -----
 
+    fn youtube_tabs(&mut self, ui: &mut Ui, videos: bool) {
+        let a = row(ui, 38.);
+        let width = (a.width() - 8.).min(260.) * 0.5;
+        if pill(ui, "yt-music-tab", sub(a, 0., 0., width, 32.), "YouTube Music", None, !videos) && videos {
+            self.visit(Route::home());
+        }
+        if pill(ui, "yt-videos-tab", sub(a, width + 8., 0., width, 32.), tr("Videos"), Some(Icon::YouTubeBrand), videos) && !videos {
+            self.visit(Route::YouTubeVideos);
+        }
+    }
+
+    fn youtube_videos(&mut self, ui: &mut Ui) {
+        self.youtube_tabs(ui, true);
+        ui.space(12.);
+        page_title(ui, "Lume Player");
+        let submit = ui.ctx.input.key(Key::Enter);
+        let hint = tr("Search or paste a YouTube link");
+        let width = ui.available_width().min(520.);
+        let result = ui.add(
+            TextEdit::new(&mut self.v.youtube_video_query).search().hint(hint).width(width),
+        );
+        ui.ctx.access_label(result.id, hint);
+        self.v.editing |= result.focused;
+        let a = row(ui, 42.);
+        let open = pill(ui, "youtube-video-open", sub(a, 0., 0., 156., 34.), tr("Open YouTube"), None, false);
+        if open || (submit && (result.focused || self.v.youtube_video_editing)) {
+            let destination = youtube_destination(&self.v.youtube_video_query);
+            self.watch_youtube(ui.ctx, destination.into());
+        }
+        self.v.youtube_video_editing = result.focused;
+        let a = row(ui, 42.);
+        if pill(ui, "youtube-subscriptions", sub(a, 0., 0., 156., 34.), tr("Subscriptions"), None, false) {
+            ui.ctx.host_commands.push(HostCommand::OpenUrl("https://www.youtube.com/feed/subscriptions".into()));
+        }
+    }
+
     fn home(&mut self, ui: &mut Ui, route: &Route, id: &str, p: Option<&Page>) {
+        if self.is_ytm() { self.youtube_tabs(ui, false); }
         let h = match p {
             Some(Page::Home(h)) => Some(h),
             _ => None,

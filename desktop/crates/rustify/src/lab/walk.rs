@@ -1551,6 +1551,26 @@ async fn service_switch_keeps_each_search() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn video_tab_is_only_available_with_youtube() {
+    let mut w = Walk::new(SMALL).await;
+    for skin in [Skin::Glass, Skin::Spotify] {
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        w.go(Route::home()).await;
+        assert!(w.find("Videos").is_none());
+        w.click("YouTube");
+        w.wait().await;
+        w.click("Videos");
+        w.wait().await;
+        assert_eq!(w.desk().route, Route::YouTubeVideos);
+        assert!(w.find("Search or paste a YouTube link").is_some());
+        w.click("Spotify");
+        w.wait().await;
+        assert!(w.find("Videos").is_none());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
 async fn find_in_collection_keeps_original_tracks() {
     let mut w = Walk::new(NORMAL).await;
     let album = Route::item("spotify:album:water");

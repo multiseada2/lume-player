@@ -121,6 +121,28 @@ fn http_client(seconds: u64) -> Result<reqwest::blocking::Client, String> {
         .map_err(|e| format!("network client: {e}"))
 }
 
+fn latest_desktop_release(
+    releases: Vec<ReleaseJson>,
+    current: &str,
+    platform_asset: impl Fn(&str) -> String,
+) -> Option<ReleaseJson> {
+    releases.into_iter().filter(|release| {
+        let version = release.tag_name.trim_start_matches(['v', 'V']);
+        let Some((core, revision)) = version.rsplit_once("-pc.") else { return false };
+        if release.prerelease || revision.parse::<u32>().is_err()
+            || core.split('.').count() != 3 || !core.split('.').all(|part| part.parse::<u32>().is_ok())
+            || !version_newer(version, current)
+        {
+            return false;
+        }
+        let wanted = platform_asset(version);
+        release.assets.iter().any(|asset| asset.name == wanted)
+            && release.assets.iter().any(|asset| {
+                asset.name == format!("{wanted}.sha256") || asset.name == "SHA256SUMS.txt"
+            })
+    }).max_by_key(|release| parse_version(&release.tag_name))
+}
+
 fn fetch_latest() -> Result<Option<UpdateRelease>, String> {
     let client = http_client(18)?;
     let releases: Vec<ReleaseJson> = client
@@ -133,17 +155,9 @@ fn fetch_latest() -> Result<Option<UpdateRelease>, String> {
         .map_err(|e| format!("update check: {e}"))?
         .json()
         .map_err(|e| format!("update check: {e}"))?;
-    let Some(release) = releases.into_iter().filter(|release| {
-        let version = release.tag_name.trim_start_matches(['v', 'V']);
-        !release.prerelease
-            && version.rsplit_once("-pc.").is_some_and(|(_, revision)| revision.parse::<u32>().is_ok())
-            && release.assets.iter().any(|asset| asset.name == asset_name(version))
-    }).max_by_key(|release| parse_version(&release.tag_name)) else {
+    let Some(release) = latest_desktop_release(releases, CURRENT_VERSION, asset_name) else {
         return Ok(None);
     };
-    if !version_newer(&release.tag_name, CURRENT_VERSION) {
-        return Ok(None);
-    }
     let version = release.tag_name.trim_start_matches(['v', 'V']).to_string();
     let wanted = asset_name(&version);
     let asset = release
@@ -1422,9 +1436,7 @@ impl News {
                 welcome_header(
                     ui,
                     tr("Lume updated"),
-                    &tf("What’s new in {version}", &[("version", CURRENT_VERSION)]),
-                    t,
-                    false,
+                    &tf("What’s new in {version}", &[("version", CURRENT_VERSION)])
                 );
                 let list_top = 142.;
                 let footer = 58.;
@@ -1508,6 +1520,27 @@ impl News {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_update_ignores_android_and_chooses_newer_verified_asset() {
+        let asset = "Lume-Desktop-Windows-x64.exe";
+        let release = |tag: &str, prerelease: bool, checksum: bool| ReleaseJson {
+            tag_name: tag.into(),
+            prerelease,
+            assets: [asset.to_owned(), format!("{asset}.sha256")].into_iter()
+                .take(if checksum { 2 } else { 1 })
+                .map(|name| AssetJson { name, browser_download_url: String::new(), size: 10 })
+                .collect(),
+        };
+        let latest = latest_desktop_release(vec![
+            release("v5.1.0", false, true),
+            release("v5.0.6-pc.1", false, false),
+            release("v5.0.5-pc.1", true, true),
+            release("v5.0.4-pc.2", false, true),
+            release("v5.0.4-pc.1", false, true),
+        ], "5.0.4-pc.1", |_| asset.into()).unwrap();
+        assert_eq!(latest.tag_name, "v5.0.4-pc.2");
+    }
 
     #[test]
     fn news_once_after_upgrade_only() {

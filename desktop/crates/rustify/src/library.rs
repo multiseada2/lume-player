@@ -307,34 +307,7 @@ impl Desk {
             };
             self.search_box(ui, w, hint)
         });
-        let sw = sub(a, 16., 104., w, 30.);
-        ui.painter().fill(sw, 15., Color::white(0.06));
-        let half = (w - 4.) * 0.5;
-        let mut pick_service = None;
-        for (idx, (svc, label)) in MusicService::ALL.into_iter().enumerate() {
-            let btn = sub(sw, 2. + idx as f32 * half, 2., half, 26.);
-            let active = self.extra.service == svc;
-            let (r, h) = hit(ui, ("svc", idx), btn, label);
-            let on = ui.ctx.animate_bool(r.id.with("on"), active, Tuning::SNAP);
-            let fill = if active {
-                accent_color().fade(0.24 * on + 0.08 * h)
-            } else {
-                Color::white(0.08 * h)
-            };
-            ui.painter().fill(btn, 13., fill);
-            let fg = if active {
-                WHITE
-            } else {
-                muted_color().lerp(WHITE, h)
-            };
-            center(ui, btn, label, 12.5, Weight::Semibold, fg);
-            if r.clicked() && !active {
-                pick_service = Some(svc);
-            }
-        }
-        if let Some(svc) = pick_service {
-            self.set_service(svc);
-        }
+        self.service_picker(ui, sub(a, 16., 104., w, 30.), false);
         let b = sub(a, 16., 142., w, 48.);
         let cell = (w - 8.) / 3.;
         for (n, (i, label, route, on)) in self.places().into_iter().enumerate() {
@@ -673,7 +646,7 @@ impl Desk {
             }
         }
         y += 180.;
-        self.compact_service_picker(ui, sub(a, a.width() * 0.5 - 25., y, 50., 30.));
+        self.service_picker(ui, sub(a, a.width() * 0.5 - 25., y, 50., 30.), true);
         y += 36.;
         self.dj_button(sub(a, a.width() * 0.5 - 17., y + 2., 34., 34.));
         if self.dj_access == Some(true) {
@@ -681,16 +654,26 @@ impl Desk {
         }
         self.items(ui, Rect { min: vec2(a.left(), a.top() + y + 8.), max: a.max }, true)
     }
-    pub fn compact_service_picker(&mut self, ui: &mut Ui, a: Rect) {
+    pub fn service_picker(&mut self, ui: &mut Ui, a: Rect, icons_only: bool) {
         ui.painter().fill(a, Corner::Capsule, Color::white(0.065));
         let width = (a.width() - 2.) * 0.5;
-        for (index, ((service, label), short)) in MusicService::ALL.into_iter().zip(["SP", "YT"]).enumerate() {
+        for (index, (service, label)) in MusicService::ALL.into_iter().enumerate() {
             let button = sub(a, 1. + width * index as f32, 1., width, a.height() - 2.);
             let (r, hover) = hit(ui, ("compact-service", index), button, label);
             let active = self.extra.service == service;
             let on = ui.ctx.animate_bool(r.id.with("on"), active, Tuning::SNAP);
             ui.painter().fill(button, Corner::Capsule, accent_color().fade(0.30 * on + 0.08 * hover));
-            center(ui, button, short, 10.5, Weight::Semibold, muted_color().lerp(WHITE, on.max(hover)));
+            let (icon, tint) = match service {
+                MusicService::Spotify => (Icon::SpotifyBrand, SPOTIFY_GREEN),
+                MusicService::YouTubeMusic => (Icon::YouTubeBrand, Color::hex(0xff494b)),
+            };
+            let label_width = ui.ctx.measure(label, 12., Weight::Semibold).x;
+            let compact = icons_only || label_width + 25. > button.width();
+            let offset = if compact { 0. } else { (label_width + 5.) * 0.5 };
+            ui.painter().icon(button.center() - vec2(offset, 0.), 17., icon, tint);
+            if !compact {
+                center(ui, button.translate(vec2(11., 0.)), label, 12., Weight::Semibold, muted_color().lerp(WHITE, on.max(hover)));
+            }
             if r.hovered {
                 beside(ui, r.id, button, label);
             }
@@ -1708,11 +1691,11 @@ impl Desk {
             self.save()
         }
         let a = self.setting(ui, tr("Background animation"));
-        let modes = [AmbientMotion::Still, AmbientMotion::Drift, AmbientMotion::Pulse];
+        let modes = [AmbientMotion::Still, AmbientMotion::Drift, AmbientMotion::Pulse, AmbientMotion::Orbit, AmbientMotion::Wave];
         let mut motion = modes.iter().position(|mode| *mode == self.extra.ambient_motion).unwrap_or(1);
         if ui.in_rect("ambient-motion", a, |ui| {
-            ui.add(Segmented::new(&mut motion, &[tr("Still"), tr("Drift"), tr("Pulse")]).width(a.width()))
-        }).changed() {
+            ComboBox::new(&mut motion, &[tr("Still"), tr("Drift"), tr("Pulse"), tr("Orbit"), tr("Wave")]).width(a.width()).show(ui)
+        }) {
             self.extra.ambient_motion = modes[motion];
             self.save();
         }

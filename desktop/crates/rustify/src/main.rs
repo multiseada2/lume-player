@@ -95,7 +95,9 @@ enum WindowPhase {
 }
 
 const WINDOW_PHASE: &str = "lume-window-phase";
-const LOGO_TRANSITION: f64 = 0.42;
+const WINDOW_BACKGROUND: Color = Color::hex(0x100d18);
+const LOGO_OPEN: f64 = 0.36;
+const LOGO_CLOSE: f64 = 0.22;
 
 struct Rustify {
     #[cfg(windows)]
@@ -200,7 +202,6 @@ impl Rustify {
             tray::set_visible(false);
         }
     }
-    /// Everything that is quick. The slow rest is in `closed`, once the window is gone.
     fn window_transition(&mut self, ctx: &mut Context) -> bool {
         let key = Id::new(WINDOW_PHASE);
         let reduced = self.desk.as_ref().map_or(self.stored_reduce, |d| d.extra.reduce);
@@ -212,7 +213,8 @@ impl Rustify {
         match phase {
             WindowPhase::Opening(start) | WindowPhase::Closing(start) => {
                 let opening = matches!(phase, WindowPhase::Opening(_));
-                let progress = ((ctx.time - start) / LOGO_TRANSITION).clamp(0., 1.) as f32;
+                let duration = if opening { LOGO_OPEN } else { LOGO_CLOSE };
+                let progress = ((ctx.time - start) / duration).clamp(0., 1.) as f32;
                 if progress >= 1. || reduced {
                     ctx.set(key, if opening { WindowPhase::Ready } else { WindowPhase::Quit });
                     if !opening {
@@ -220,19 +222,22 @@ impl Rustify {
                     }
                     return !opening;
                 }
-                let t = if opening { progress } else { 1. - progress };
-                let ease = t * t * (3. - 2. * t);
+                let settling = 1. - (1. - progress).powi(3);
+                let scale = if opening { 0.9 + 0.1 * settling } else { 1. - 0.1 * settling };
+                let dissolve = ((progress - 0.46) / 0.54).clamp(0., 1.);
+                let veil = if opening { 1. - dissolve * dissolve * (3. - 2. * dissolve) } else { 1. };
+                let opacity = if opening { settling * veil.powi(3) } else { 1. - settling };
                 let area = ctx.screen;
-                ctx.background().fill(area, 0., Color::hex(0x100d18));
+                let layer = ctx.layer(Id::new("lume-logo-transition"), Order::Tooltip);
+                let mut painter = ctx.painter(layer, area);
+                painter.fill(area, 0., WINDOW_BACKGROUND.fade(veil));
                 if let Some(glow) = self.glow {
-                    let light = Rect::from_center_size(area.center(), Vec2::splat(300.));
-                    ctx.background().image(light, 0., glow, UV, Color::hex(0xdaab65).fade(0.27 * ease));
+                    let light = Rect::from_center_size(area.center(), Vec2::splat(280. * scale));
+                    painter.image(light, 0., glow, UV, Color::hex(0xdaab65).fade(0.28 * opacity));
                 }
-                region(ctx, "lume-logo-transition", area, |ui| {
-                    ui.opacity = ease;
-                    let center = area.center() + vec2(0., (1. - ease) * 12.);
-                    lume_logo(ui, Rect::from_center_size(center, Vec2::splat(76. + ease * 28.)));
-                });
+                let mut ui = Ui::new(ctx, layer, Id::new("lume-logo"), area);
+                ui.opacity = opacity;
+                lume_logo(&mut ui, Rect::from_center_size(area.center(), Vec2::splat(104. * scale)));
                 ctx.request_repaint_after(Duration::from_millis(16));
                 true
             }
@@ -278,6 +283,7 @@ impl Rustify {
     }
     fn shutdown(&mut self) {
         if let Some(d) = self.desk.as_mut() {
+            d.cancel_youtube_account_task();
             d.save();
             d.player.stop();
             if let Some(r) = &d.presence {
@@ -396,7 +402,7 @@ impl Rustify {
             let primary = sub(a, 142., 306., w - 142., 58.);
             let secondary = sub(a, 0., 306., 130., 58.);
             if let Some(form) = &mut self.proxy {
-                welcome_header(ui, tr("Proxy settings"), "", t, false);
+                welcome_header(ui, tr("Proxy settings"), "");
                 text(ui, sub(a, 0., 124., w - 276., 36.), tr("Proxy type"), 15., Weight::Medium, WHITE);
                 form.mode(ui, sub(a, w - 266., 124., 266., 36.));
                 // Escape first leaves the field. That happens while it is drawn, so ask before.
@@ -422,9 +428,7 @@ impl Rustify {
                     welcome_header(
                         ui,
                         tr("Connect Spotify"),
-                        tr("Enter this code on the Spotify pairing page."),
-                        t,
-                        false,
+                        tr("Enter this code on the Spotify pairing page.")
                     );
                     let code_box = sub(a, 80., 147., w - 160., 68.);
                     surface(ui, code_box, 21., 0.25);
@@ -468,7 +472,7 @@ impl Rustify {
                     }
                 }
                 Auth::Start(msg) => {
-                    welcome_header(ui, tr("Welcome to Lume"), msg, t, false);
+                    welcome_header(ui, tr("Welcome to Lume"), msg);
                     let retry = !signed_out().exists();
                     center(
                         ui,
@@ -502,7 +506,7 @@ impl Rustify {
                     }
                 }
                 _ => {
-                    welcome_header(ui, tr("Lume"), tr("Connecting to Spotify…"), t, true);
+                    welcome_header(ui, tr("Lume"), tr("Connecting to Spotify…"));
                     ui.in_rect("busy", sub(a, w * 0.5 - 14., 210., 28., 28.), |ui| {
                         ui.spinner();
                     });
@@ -669,6 +673,8 @@ impl App for Rustify {
         }
     }
     fn update(&mut self, ctx: &mut Context, info: &FrameInfo) {
+        let screen = ctx.screen;
+        ctx.background().fill(screen, 0., WINDOW_BACKGROUND);
         ctx.request_repaint_after(Duration::from_millis(400));
         if self.measure_display() {
             ctx.request_repaint()
@@ -685,7 +691,8 @@ impl App for Rustify {
         if let Some(w) = self.window.as_deref() {
             self.mini.observe(w);
         }
-        if self.window_transition(ctx) {
+        let phase = ctx.get::<WindowPhase>(Id::new(WINDOW_PHASE));
+        if matches!(phase, WindowPhase::Confirm | WindowPhase::Closing(_)) && self.window_transition(ctx) {
             if let Some(desk) = &mut self.desk {
                 desk.tick(ctx);
             }
@@ -793,6 +800,9 @@ impl App for Rustify {
             }
         }
         self.mini.finish_frame(ctx, drew_mini);
+        if matches!(phase, WindowPhase::Start | WindowPhase::Opening(_)) {
+            self.window_transition(ctx);
+        }
     }
     fn file_dropped(&mut self, ctx: &mut Context, p: &std::path::Path) {
         if let Some(d) = self.desk.as_mut() {

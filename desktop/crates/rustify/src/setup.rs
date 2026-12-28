@@ -244,7 +244,7 @@ impl Setup {
         );
     }
 
-    fn panel(&mut self, ui: &mut Ui, t: f32) {
+    fn panel(&mut self, ui: &mut Ui) {
         let a = ui.available();
         let w = a.width();
         let busy = self.task.is_some() || self.finishing;
@@ -265,7 +265,7 @@ impl Setup {
                 &[("version", CURRENT_VERSION)],
             )
         };
-        welcome_header(ui, title, &subtitle, t, busy);
+        welcome_header(ui, title, &subtitle);
         if self.remove {
             center(
                 ui,
@@ -371,7 +371,7 @@ impl App for Setup {
         if t < 1. {
             ctx.request_repaint();
         }
-        welcome_panel("setup", ctx.screen, t, 12.).show(ctx, |ui| self.panel(ui, t));
+        welcome_panel("setup", ctx.screen, t, 12.).show(ctx, |ui| self.panel(ui));
         if let Some(path) = self.drives.popup(ctx, &self.dir) {
             self.dir = path;
             self.error.clear();
@@ -415,7 +415,7 @@ fn setup_screens() {
             before[range.clone()] != after[range]
         })
     };
-    assert!(changed(95, 260) && changed(350, 515));
+    assert!(!changed(95, 260) && !changed(350, 515));
     assert!(!changed(277, 333), "the central logo must stay still");
     let click = |host: &mut Headless, app: &mut Setup, x, y| {
         host.step(app, 0.04, &[E::PointerMoved(vec2(x, y))]);

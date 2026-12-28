@@ -282,7 +282,9 @@ impl Desk {
             } else {
                 shade(0., 332., tint, PANEL)
             }
-            p.image(glow_area, 0., glow, UV, glow_color.fade(0.65 * shown));
+            if glow_color.a > 0. && shown > 0. {
+                p.image(glow_area, 0., glow, UV, glow_color.fade(0.65 * shown));
+            }
         })
     }
     fn top_bar(&mut self, ctx: &mut Context, a: Rect, shown: f32) {
@@ -322,28 +324,11 @@ impl Desk {
             let sw_w = 152.;
             if x - sw_w - 56. > search_right {
                 let sw = sub(a, x - sw_w - 8., 16., sw_w, 32.);
-                ui.painter().fill(sw, 16., RAISED);
-                let half = (sw_w - 4.) * 0.5;
-                let mut pick = None;
-                for (idx, (svc, label)) in MusicService::ALL.into_iter().enumerate() {
-                    let btn = sub(sw, 2. + idx as f32 * half, 2., half, 28.);
-                    let active = self.extra.service == svc;
-                    let (r, h) = hit(ui, ("top-svc", idx), btn, label);
-                    let on = ui.ctx.animate_bool(r.id.with("on"), active, Tuning::SNAP);
-                    let fill = HOVERED.fade(h * (1. - on)).lerp(accent_color().fade(0.30), on);
-                    ui.painter().fill(btn, 14., fill);
-                    center(ui, btn, label, 12., Weight::Semibold, if active { WHITE } else { muted_color().lerp(WHITE, h) });
-                    if r.clicked() && !active {
-                        pick = Some(svc);
-                    }
-                }
-                if let Some(svc) = pick {
-                    self.set_service(svc);
-                }
+                self.service_picker(ui, sw, false);
                 x -= sw_w + 8.;
             } else {
                 x -= 52.;
-                self.compact_service_picker(ui, sub(a, x, 16., 50., 32.));
+                self.service_picker(ui, sub(a, x, 16., 50., 32.), true);
             }
             self.dj_button(sub(a, x - 42., 14., 36., 36.))
         })

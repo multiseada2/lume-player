@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/rustify_logo.png" width="104" alt="Логотип Rustify">
+  <img src="assets/rustify_logo.png" width="104" alt="Логотип Lume">
 </p>
 
 <h1 align="center">Rustify</h1>

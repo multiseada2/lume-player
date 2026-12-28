@@ -294,6 +294,13 @@ impl Desk {
     pub fn shell(&mut self, ctx: &mut Context, g: ImageId) {
         #[cfg(feature = "lab")]
         self.lab_keys(ctx);
+        if cfg!(windows) && !cfg!(test) {
+            let key = Id::new("lume-next-update-check");
+            if ctx.time >= ctx.get::<f64>(key) {
+                self.updater.check(false);
+                ctx.set(key, ctx.time + 6. * 3600.);
+            }
+        }
         let show_news = self.begin(ctx);
         css::set_skin(self.extra.skin.unwrap_or_default());
         self.look.apply(ctx);
@@ -321,7 +328,9 @@ impl Desk {
         } else {
             self.backdrop(ctx, g);
             let (area, glow) = self.ambient_glow(ctx, ctx.screen);
-            ctx.background().image(area, 0., g, UV, glow);
+            if glow.a > 0. {
+                ctx.background().image(area, 0., g, UV, glow);
+            }
             self.layout(ctx)
         }
         self.overlays(ctx, show_news);
@@ -334,22 +343,23 @@ impl Desk {
         } else {
             self.extra.ambient_motion
         };
-        let moving = self.audio.is_playing() && mode != AmbientMotion::Still;
+        let preview = self.route == Route::Settings;
+        let moving = (self.audio.is_playing() || preview) && mode != AmbientMotion::Still;
         if moving {
-            ctx.request_repaint_after(Duration::from_millis(50));
+            ctx.request_repaint_after(Duration::from_millis(40));
         }
-        let phase = (self.audio.position_ms as f32 / 1000.) * 0.32;
-        let (x, y, opacity) = match mode {
-            AmbientMotion::Drift => (
-                0.60 + phase.sin() * 0.23,
-                0.26 + (phase * 0.74).cos() * 0.13,
-                0.23,
-            ),
-            AmbientMotion::Pulse => (0.60, 0.29, 0.19 + (phase * 3.).sin() * 0.08),
-            AmbientMotion::Still => (0.60, 0.29, 0.20),
+        let seconds = if preview { ctx.time as f32 } else { self.audio.position_ms as f32 / 1000. };
+        let phase = seconds * 0.52;
+        let (x, y, size, opacity) = match mode {
+            AmbientMotion::Still => (0.60, 0.29, vec2(1.45, 1.45), 0.26),
+            AmbientMotion::Drift => (0.50 + phase.sin() * 0.41, 0.29, vec2(1.08, 1.36), 0.48),
+            AmbientMotion::Pulse => (0.55, 0.30, Vec2::splat(1.30 + (phase * 2.).sin() * 0.18), 0.34 + (phase * 2.).sin() * 0.20),
+            AmbientMotion::Orbit => (0.50 + phase.cos() * 0.33, 0.50 + phase.sin() * 0.35, vec2(0.92, 1.14), 0.52),
+            AmbientMotion::Wave => (0.50 + phase.sin() * 0.39, 0.52, vec2(0.59, 1.90), 0.53),
         };
         let color = if self.extra.plain { Color::TRANSPARENT } else { accent_color().fade(opacity) };
-        (Rect::from_center_size(area.min + vec2(x * area.width(), y * area.height()), area.size() * 1.45), color)
+        let size = vec2(area.width() * size.x, area.height() * size.y);
+        (Rect::from_center_size(area.min + vec2(x * area.width(), y * area.height()), size), color)
     }
     fn layout(&mut self, ctx: &mut Context) {
         let (t, s) = (self.look, ctx.screen);

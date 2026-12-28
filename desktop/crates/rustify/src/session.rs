@@ -612,9 +612,15 @@ impl Desk {
             let _ = user_data::write_settings(&extras_path(), &bytes);
         }
     }
+    pub fn cancel_youtube_account_task(&mut self) {
+        if let Some(task) = self.v.youtube_account_task.take() {
+            task.abort();
+        }
+    }
     pub fn shutdown(&mut self, ctx: &mut Context) {
         // Signing out stops playback but keeps the listening position for the
         // same account, just like closing and reopening the app.
+        self.cancel_youtube_account_task();
         self.save();
         self.connect.close();
         self.player.stop();
@@ -634,6 +640,7 @@ impl Desk {
         }
     }
     pub fn reload(&mut self, r: Route) {
+        if r == Route::YouTubeVideos { return; }
         if matches!(r, Route::Recents(0)) && self.is_ytm() {
             let items: Vec<_> = self.extra.played.iter()
                 .filter(|item| rustify_core::ytm::is_ytm_uri(&item.uri))
@@ -660,7 +667,7 @@ impl Desk {
         self.jobs.load(r, self.serial)
     }
     pub fn ensure(&mut self, r: &Route) {
-        if *r != Route::Settings
+        if !matches!(r, Route::Settings | Route::YouTubeVideos)
             && !self.pages.contains_key(r)
             && !self.loading.contains_key(r)
             && !self.errors.contains_key(r)
@@ -704,6 +711,7 @@ impl Desk {
         self.v.selection_anchor = None;
         self.v.search_history_open = false;
         self.v.collection_query.clear();
+        self.v.youtube_video_editing = false;
         self.v.editing = false;
         self.v.expanded = false;
         self.uncover();

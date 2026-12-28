@@ -23,11 +23,13 @@ A atividade usa a capa, o título e o ícone do serviço em reprodução. Até c
 
 No modo YouTube Music, **Configurações → Conta do YouTube Music** tem atalhos para sua biblioteca oficial e o YouTube normal. Ao abrir esses atalhos, entre com sua conta na página do Google. A disponibilidade de reprodução sem anúncios é definida pela sua assinatura no YouTube.
 
+No início do YouTube Music, a aba **Vídeos** permite buscar, colar um link do YouTube ou abrir suas inscrições. Os vídeos abrem no player oficial do YouTube no navegador.
+
 Para carregar suas playlists dentro do Lume, o responsável pelo build precisa cadastrar um cliente OAuth do tipo **Aplicativo para computador** e ativar a **YouTube Data API v3** no Google Cloud. Configure o JSON do cliente no ambiente com `LUME_GOOGLE_OAUTH_FILE`, ou use o segredo `LUME_GOOGLE_OAUTH_JSON` no GitHub Actions para o cliente desktop. O Lume então oferece **Entrar com o Google**, solicita acesso somente de leitura e guarda a sessão no dispositivo. O acesso cobre as playlists disponibilizadas pela API da conta.
 
 ## Abertura, saída e atualização
 
-O cristal do Lume anima ao abrir e faz o movimento inverso ao sair. O X abre uma escolha entre sair, minimizar e cancelar. Reduzir movimento desativa a animação. O atualizador busca releases de PC no GitHub do Lume e confere o checksum publicado antes de instalar.
+O cristal do Lume anima ao abrir e faz o movimento inverso ao sair. O X abre uma escolha entre sair, minimizar e cancelar. Reduzir movimento desativa a animação. No Windows, o Lume consulta automaticamente as releases de PC do projeto ao abrir e a cada seis horas enquanto a interface estiver ativa. O atualizador confere o checksum publicado antes de instalar.
 
 ## Alterações inspiradas no Aeri
 

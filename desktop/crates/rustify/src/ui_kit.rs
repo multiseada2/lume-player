@@ -82,8 +82,15 @@ pub fn lume_logo(ui: &mut Ui, area: Rect) {
     let key = Id::new("lume-crystal-image");
     let cached: Option<ImageId> = ui.ctx.get(key);
     let logo = cached.unwrap_or_else(|| {
-        let icon = chrome::app_icon();
-        let logo = ui.ctx.add_image(icon.width, icon.height, icon.rgba);
+        let logo = match image::load_from_memory(chrome::LUME_LOGO) {
+            Ok(image) => ui.ctx.add_image(256, 256, image
+                .resize_exact(256, 256, image::imageops::FilterType::Lanczos3)
+                .to_rgba8().into_raw()),
+            Err(_) => {
+                let icon = chrome::app_icon();
+                ui.ctx.add_image(icon.width, icon.height, icon.rgba)
+            }
+        };
         ui.ctx.set(key, Some(logo));
         logo
     });
@@ -121,58 +128,10 @@ pub fn welcome_panel(id: impl Hash, screen: Rect, t: f32, offset: f32) -> Panel 
     Panel::new(id, area).corner(36.).padding(29.).presence(t)
 }
 
-pub fn welcome_header(ui: &mut Ui, title: &str, subtitle: &str, t: f32, busy: bool) {
+pub fn welcome_header(ui: &mut Ui, title: &str, subtitle: &str) {
     let a = ui.available();
     let w = a.width();
-    let area = sub(a, 0., 0., w, 58.);
-    let time = (ui.ctx.time % 3600.) as f32;
-    let moving = !ui.ctx.theme.reduce_motion;
-    if moving && ui.ctx.input.focused {
-        ui.ctx.request_repaint_after(Duration::from_millis(if ui.ctx.quality == Quality::Low {
-            66
-        } else {
-            33
-        }));
-    }
-    let mut p = ui.painter();
-    for i in -19i32..=19 {
-        let n = i.abs() as f32;
-        let (x, width, height, alpha) = if n <= 2. {
-            (i as f32 * 11., 7.8, [58., 39., 20.][n as usize], 1.)
-        } else {
-            // Stagger the peaks on each side without moving the five-bar mark.
-            let level = if moving {
-                let phase = time * 6. + i as f32 * 0.18;
-                let wave = (phase - n * 0.72).sin();
-                let beat = (phase * 1.91 + n * 1.53).sin();
-                (0.53 + 0.29 * wave + 0.18 * beat).powi(2)
-            } else {
-                (n * 0.74).sin().powi(2) * 0.68
-            };
-            (
-                i.signum() as f32 * (24. + 10. * n),
-                4.,
-                (5. + level * if busy { 35. } else { 29. }) * (0.25 + 0.75 * t),
-                (20. - n) * (0.026 + 0.015 * level),
-            )
-        };
-        let bar = Rect::from_center_size(
-            area.center() + vec2(x, 0.),
-            vec2(width, height),
-        );
-        p.gradient(
-            bar,
-            Corner::Capsule,
-            if css::spotify() { accent_color() } else { Color::hex(0xffdbff) }.fade(alpha),
-            if css::spotify() { accent_color() } else { Color::hex(0x9670ff) }.fade(alpha),
-            vec2(0.2, 1.),
-        );
-    }
-    drop(p);
-    let name = ui.ctx.measure(title, 30., Weight::Bold).x;
-    if name + 80. < w {
-        lume_logo(ui, sub(a, (w - name) * 0.5 - 40., 66., 34., 34.));
-    }
+    lume_logo(ui, sub(a, (w - 58.) * 0.5, 0., 58., 58.));
     center(ui, sub(a, 0., 66., w, 38.), title, 30., Weight::Bold, WHITE);
     center(ui, sub(a, 0., 105., w, 24.), subtitle, 14., Weight::Medium, MUTED);
 }

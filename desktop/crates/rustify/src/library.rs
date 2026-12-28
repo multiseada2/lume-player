@@ -699,6 +699,9 @@ impl Desk {
             }
             ui.space(16.);
         }
+        if root && self.is_ytm() {
+            self.guest_playlists(ui);
+        }
         let items = if root { self.found(false) } else { self.sorted(2, route, None, String::new()) }.unwrap_or_default();
         if items.is_empty() {
             if root && self.is_ytm() && !self.v.youtube_signed_in {
@@ -717,6 +720,41 @@ impl Desk {
         }
         self.covers(ui, &items, self.look.card)
     }
+    fn guest_playlists(&mut self, ui: &mut Ui) {
+        group(ui, tr("Local playlists"));
+        let area = row(ui, 44.);
+        if pill(ui, "import-guest-playlist", area, tr("Import local playlist"), None, false) && self.can_pick(ui.ctx) {
+            self.jobs.import_guest_playlist();
+        }
+        if !self.extra.youtube_favorites.is_empty() {
+            let area = row(ui, 44.);
+            if pill(ui, "favorites-playlist", area, tr("Save favorites as a playlist"), None, false) {
+                self.extra.youtube_playlists.push(GuestPlaylist {
+                    name: tr("Local favorites").into(),
+                    tracks: self.extra.youtube_favorites.clone(),
+                });
+                self.save();
+            }
+        }
+        for index in 0..self.extra.youtube_playlists.len() {
+            let area = row(ui, 44.);
+            let width = area.width() / 4.;
+            let playlist = &self.extra.youtube_playlists[index];
+            if pill(ui, ("guest-play", index), sub(area, 0., 0., width * 2., 38.), &playlist.name, Some(Icon::Play), false) {
+                let playlist = playlist.clone();
+                self.start(&playlist.name, "", &playlist.tracks, 0);
+            } else if pill(ui, ("guest-export", index), sub(area, width * 2., 0., width, 38.), tr("Export"), None, false)
+                && self.can_pick(ui.ctx)
+            {
+                self.jobs.export_guest_playlist(playlist.clone());
+            } else if pill(ui, ("guest-remove", index), sub(area, width * 3., 0., width, 38.), tr("Remove"), None, false) {
+                self.extra.youtube_playlists.remove(index);
+                self.save();
+                break;
+            }
+        }
+    }
+
     /// Covers about `wish` wide with their names below, as many in a line as fit.
     fn covers(&mut self, ui: &mut Ui, items: &[LibraryItem], wish: f32) {
         let w = ui.available_width();
@@ -1344,13 +1382,37 @@ impl Desk {
                     note(ui, tr("Connected to YouTube Music"));
                 }
             } else {
-                note(ui, tr("YouTube sign-in is not configured in this build."));
+                note(ui, tr("Using YouTube Music without an account."));
                 let area = row(ui, 44.);
                 if pill(ui, "youtube-library-web", area, tr("Open my YouTube Music playlists"), None, false) {
                     ui.ctx.host_commands.push(HostCommand::OpenUrl(
                         "https://music.youtube.com/library/playlists".into(),
                     ));
                 }
+            }
+            if !self.v.youtube_signed_in && self.v.youtube_account_task.is_none() {
+                let area = row(ui, 44.);
+                if pill(ui, "youtube-import-oauth", area, tr("Import OAuth configuration"), None, false)
+                    && self.can_pick(ui.ctx)
+                {
+                    self.v.youtube_account_task = Some(self.jobs.import_youtube_oauth());
+                }
+            }
+            let area = row(ui, 44.);
+            let history_label = if self.extra.youtube_history_disabled {
+                tr("Enable YouTube listening history")
+            } else {
+                tr("Disable YouTube listening history")
+            };
+            if pill(ui, "youtube-history", area, history_label, None, false) {
+                self.extra.youtube_history_disabled = !self.extra.youtube_history_disabled;
+                self.save();
+            }
+            let area = row(ui, 44.);
+            if pill(ui, "youtube-clear-history", area, tr("Clear YouTube listening history"), None, false) {
+                self.extra.played.retain(|play| !rustify_core::ytm::is_ytm_uri(&play.uri));
+                self.reload(Route::Recents(0));
+                self.save();
             }
             let area = row(ui, 44.);
             if pill(ui, "youtube-web", area, tr("Open YouTube"), None, false) {
@@ -1416,6 +1478,17 @@ impl Desk {
         if !searching { group(ui, tr("Playback")); }
         let a = self.setting(ui, tr("Volume"));
         self.volume(ui, a);
+        let choices = [0, 2_000, 4_000, 8_000, 12_000];
+        let labels = [tr("Off"), "2 s", "4 s", "8 s", "12 s"];
+        let mut crossfade = choices.iter().position(|&ms| ms == self.extra.local_crossfade_ms).unwrap_or(0);
+        let area = self.setting(ui, tr("Crossfade for local files"));
+        if ui.in_rect("local-crossfade", area, |ui| {
+            ComboBox::new(&mut crossfade, &labels).width(area.width()).show(ui)
+        }) {
+            self.extra.local_crossfade_ms = choices[crossfade];
+            self.player.send(PlayerCommand::SetLocalCrossfade(choices[crossfade]));
+            self.save();
+        }
         let b = self.setting(ui, tr("Audio output"));
         if pill(ui, "output", b, tr("Choose device"), Some(Icon::Devices), false) {
             self.v.pane = Pane::AudioOutput;

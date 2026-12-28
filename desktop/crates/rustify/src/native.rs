@@ -150,7 +150,33 @@ pub fn pick_folder_over(owner: isize) -> Option<String> {
 }
 
 #[cfg(windows)]
+pub fn pick_json() -> Option<String> {
+    pick_file()
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
+pub fn pick_json() -> Option<String> {
+    dialog(
+        &["--file-selection", "--file-filter=JSON | *.json"],
+        &["--getopenfilename", ".", "*.json"],
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub fn pick_json() -> Option<String> {
+    let out = std::process::Command::new("osascript")
+        .args(["-e", r#"POSIX path of (choose file of type {"public.json"})"#])
+        .output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_owned())
+}
+
+#[cfg(windows)]
 pub fn pick_image() -> Option<String> {
+    pick_file()
+}
+
+#[cfg(windows)]
+fn pick_file() -> Option<String> {
     std::thread::spawn(|| unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
         let _apt = Apartment;

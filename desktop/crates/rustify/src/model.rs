@@ -510,6 +510,20 @@ pub enum AmbientMotion {
     Wave,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct GuestCheckpoint {
+    pub label: String,
+    pub uri: String,
+    pub tracks: Vec<Track>,
+    pub position_ms: u64,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct GuestPlaylist {
+    pub name: String,
+    pub tracks: Vec<Track>,
+}
+
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Extras {
@@ -522,6 +536,10 @@ pub struct Extras {
     pub history: Vec<String>,
     /// Songs played here, the latest first.
     pub played: Vec<RecentItem>,
+    pub youtube_history_disabled: bool,
+    pub local_crossfade_ms: u64,
+    pub youtube_favorites: Vec<Track>,
+    pub youtube_playlists: Vec<GuestPlaylist>,
     pub discord: bool,
     pub discord_application_id: String,
     pub discord_migrated: bool,
@@ -738,6 +756,7 @@ pub struct View {
     pub mini_artwork: mini::MiniArtwork,
     pub mini_lyrics: mini::MiniLyricsCache,
     pub recent_start: Option<(String, f64)>,
+    pub playback_checkpoint_at: f64,
     pub past: Vec<Route>,
     pub forward: Vec<Route>,
     pub entered: f64,

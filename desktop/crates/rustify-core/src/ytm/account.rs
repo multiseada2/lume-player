@@ -16,7 +16,7 @@ use serde_json::Value;
 use std::{
     io,
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, RwLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -35,30 +35,62 @@ fn error(message: &'static str) -> SpotifyError {
     SpotifyError::Io(io::Error::other(message))
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct DesktopClient {
     client_id: String,
     client_secret: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct OAuthFile {
     installed: DesktopClient,
 }
 
+fn imported_config_path() -> PathBuf {
+    crate::user_data::data_dir().join("youtube_oauth_imported.json")
+}
+
+fn valid_client(file: OAuthFile) -> Option<DesktopClient> {
+    let client = file.installed;
+    let id = client
+        .client_id
+        .strip_suffix(".apps.googleusercontent.com")?;
+    (!id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        && !client.client_secret.is_empty()
+        && client
+            .client_secret
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic()))
+    .then_some(client)
+}
+
 fn client_config() -> Option<DesktopClient> {
     let local = crate::user_data::data_dir().join("youtube_oauth.json");
-    let override_file = std::env::var_os("LUME_GOOGLE_OAUTH_FILE").map(PathBuf::from);
-    let json = std::fs::read_to_string(override_file.as_deref().unwrap_or(&local))
+    let parse = |json: &str| {
+        serde_json::from_str::<OAuthFile>(json)
+            .ok()
+            .and_then(valid_client)
+    };
+    read_private::<OAuthFile>(&imported_config_path())
         .ok()
+        .and_then(|(file, _)| valid_client(file))
         .or_else(|| {
-            option_env!("LUME_GOOGLE_OAUTH_JSON")
-                .filter(|json| !json.is_empty())
-                .map(str::to_owned)
-        })?;
-    let client = serde_json::from_str::<OAuthFile>(&json).ok()?.installed;
-    (client.client_id.ends_with(".apps.googleusercontent.com") && !client.client_secret.is_empty())
-        .then_some(client)
+            let path = std::env::var_os("LUME_GOOGLE_OAUTH_FILE")
+                .map(PathBuf::from)
+                .unwrap_or(local);
+            std::fs::read_to_string(path)
+                .ok()
+                .and_then(|json| parse(&json))
+        })
+        .or_else(|| {
+            std::env::var("LUME_GOOGLE_OAUTH_JSON")
+                .ok()
+                .and_then(|json| parse(&json))
+        })
+        .or_else(|| option_env!("LUME_GOOGLE_OAUTH_JSON").and_then(parse))
 }
 
 fn session_path() -> PathBuf {
@@ -89,7 +121,7 @@ struct TokenReply {
 
 #[derive(Clone)]
 pub struct Account {
-    client: Option<DesktopClient>,
+    client: Arc<RwLock<Option<DesktopClient>>>,
     http: Client,
     session: Arc<Mutex<Option<Session>>>,
     initially_connected: bool,
@@ -104,7 +136,7 @@ impl Default for Account {
                 .then_some(session)
         });
         Self {
-            client,
+            client: Arc::new(RwLock::new(client)),
             http: Client::builder()
                 .timeout(Duration::from_secs(15))
                 .build()
@@ -117,17 +149,57 @@ impl Default for Account {
 
 impl Account {
     pub fn configured(&self) -> bool {
-        self.client.is_some()
+        self.client.read().is_ok_and(|client| client.is_some())
     }
 
     pub fn initially_connected(&self) -> bool {
         self.initially_connected
     }
 
+    pub fn session_is_absent(&self) -> bool {
+        self.session
+            .try_lock()
+            .is_ok_and(|session| session.is_none())
+    }
+
+    pub async fn import_config(&self, path: &std::path::Path) -> Result<(), SpotifyError> {
+        use std::io::Read;
+        let mut json = Vec::new();
+        std::fs::File::open(path)?
+            .take(65_537)
+            .read_to_end(&mut json)?;
+        let invalid = || error("Choose a valid Google Desktop OAuth JSON file.");
+        if json.len() > 65_536 {
+            return Err(invalid());
+        }
+        let client = valid_client(serde_json::from_slice(&json).map_err(|_| invalid())?)
+            .ok_or_else(invalid)?;
+        let session = self.session.lock().await;
+        if session.is_some() {
+            return Err(error(
+                "Disconnect YouTube Music before changing OAuth configuration.",
+            ));
+        }
+        let mut current = self
+            .client
+            .write()
+            .map_err(|_| error("Could not update OAuth configuration."))?;
+        write_private(
+            &imported_config_path(),
+            &OAuthFile {
+                installed: client.clone(),
+            },
+        )?;
+        *current = Some(client);
+        Ok(())
+    }
+
     pub async fn sign_in(&self, open: impl FnOnce(String)) -> Result<(), SpotifyError> {
         let client = self
             .client
-            .as_ref()
+            .read()
+            .ok()
+            .and_then(|client| client.clone())
             .ok_or_else(|| error("YouTube sign-in is not configured."))?;
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let redirect = format!(
@@ -166,7 +238,7 @@ impl Account {
             .map_err(|_| error("YouTube sign-in timed out."))??;
         let reply = self
             .exchange(
-                client,
+                &client,
                 &[
                     ("code", &code),
                     ("code_verifier", &verifier),
@@ -192,6 +264,19 @@ impl Account {
 
     pub async fn sign_out(&self) -> Result<(), SpotifyError> {
         let mut session = self.session.lock().await;
+        if let Some(current) = session.as_ref() {
+            let response = self
+                .http
+                .post("https://oauth2.googleapis.com/revoke")
+                .form(&[("token", &current.refresh_token)])
+                .send()
+                .await?;
+            if !response.status().is_success()
+                && response.status() != reqwest::StatusCode::BAD_REQUEST
+            {
+                return Err(error("Google could not revoke the YouTube session."));
+            }
+        }
         match std::fs::remove_file(session_path()) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -211,16 +296,22 @@ impl Account {
             ("client_secret", client.client_secret.as_str()),
         ];
         form.extend_from_slice(params);
-        let reply: TokenReply = self
-            .http
-            .post(TOKEN)
-            .form(&form)
-            .send()
-            .await?
-            .error_for_status()
-            .map_err(|_| error("Google rejected YouTube sign-in."))?
-            .json()
-            .await?;
+        let response = self.http.post(TOKEN).form(&form).send().await?;
+        if !response.status().is_success() {
+            if response.status() == reqwest::StatusCode::BAD_REQUEST
+                && response
+                    .json::<Value>()
+                    .await
+                    .ok()
+                    .and_then(|body| body["error"].as_str().map(str::to_owned))
+                    .as_deref()
+                    == Some("invalid_grant")
+            {
+                return Err(SpotifyError::MissingToken);
+            }
+            return Err(error("Google rejected YouTube sign-in."));
+        }
+        let reply: TokenReply = response.json().await?;
         if reply.access_token.is_empty() {
             return Err(error("Google did not return a YouTube access token."));
         }
@@ -229,19 +320,33 @@ impl Account {
 
     async fn access_token(&self) -> Result<Option<String>, SpotifyError> {
         let mut stored = self.session.lock().await;
-        let (Some(client), Some(session)) = (&self.client, stored.as_mut()) else {
+        let client = self.client.read().ok().and_then(|client| client.clone());
+        let (Some(client), Some(session)) = (client, stored.as_mut()) else {
             return Ok(None);
         };
         if session.expires_at <= now().saturating_add(45) {
-            let reply = self
+            let result = self
                 .exchange(
-                    client,
+                    &client,
                     &[
                         ("grant_type", "refresh_token"),
                         ("refresh_token", &session.refresh_token),
                     ],
                 )
-                .await?;
+                .await;
+            let reply = match result {
+                Ok(reply) => reply,
+                Err(SpotifyError::MissingToken) => {
+                    match std::fs::remove_file(session_path()) {
+                        Ok(()) => {}
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                        Err(err) => return Err(err.into()),
+                    }
+                    *stored = None;
+                    return Ok(None);
+                }
+                Err(err) => return Err(err),
+            };
             session.access_token = reply.access_token;
             session.expires_at = now().saturating_add(reply.expires_in);
             if let Some(refresh) = reply.refresh_token.filter(|token| !token.is_empty()) {
@@ -368,7 +473,10 @@ async fn receive_code(listener: TcpListener, state: &str) -> Result<String, Spot
             ),
             None => ("404 Not Found", "No active sign-in at this address."),
         };
-        let response = format!("HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{text}", text.len());
+        let response = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{text}",
+            text.len()
+        );
         let _ = timeout(
             Duration::from_secs(1),
             stream.write_all(response.as_bytes()),

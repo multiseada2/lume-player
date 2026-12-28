@@ -340,7 +340,15 @@ impl Desk {
         }
     }
     pub fn like(&mut self, ctx: &mut Context, t: &Track) {
-        if t.uri.starts_with("spotify:episode:") {
+        if rustify_core::ytm::is_ytm_uri(&t.uri) || local_files::is_local_uri(&t.uri) {
+            if let Some(index) = self.extra.youtube_favorites.iter().position(|track| track.uri == t.uri) {
+                self.extra.youtube_favorites.remove(index);
+            } else {
+                self.extra.youtube_favorites.push(t.clone());
+            }
+            self.save();
+            ctx.request_repaint();
+        } else if t.uri.starts_with("spotify:episode:") {
             self.change(
                 ctx,
                 Save(

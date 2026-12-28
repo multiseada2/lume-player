@@ -233,6 +233,7 @@ impl Desk {
             self.v.login_spotify = true;
             return;
         }
+        self.save();
         let prev = self.extra.service;
         if let Some(presence) = &self.presence {
             presence.clear();
@@ -261,7 +262,11 @@ impl Desk {
         self.v.next_transition = Some(Transition::Reveal);
         self.switch(target);
         self.ensure(&Route::library());
-        self.save();
+        if !cfg!(test) {
+            if let Ok(bytes) = serde_json::to_vec(&self.extra) {
+                let _ = user_data::write_settings(&extras_path(), &bytes);
+            }
+        }
     }
     fn new_with(s: Option<AuthSession>) -> Self {
         let spotify_authed = s.is_some();
@@ -357,6 +362,7 @@ impl Desk {
         player.equalizer().configure(extra.eq_config());
         player.send(PlayerCommand::SetOutput(extra.output.clone()));
         player.set_auto_advance(prefs.auto_advance);
+        player.send(PlayerCommand::SetLocalCrossfade(extra.local_crossfade_ms));
         player.set_blocked_artists(extra.blocked_artists.clone());
         player.set_shuffle(prefs.shuffle);
         player.set_repeat(match prefs.repeat.as_str() {
@@ -451,6 +457,21 @@ impl Desk {
                 Route::item(LIKED),
             ] {
                 d.reload(r)
+            }
+        }
+        if d.is_ytm() && !cfg!(test) {
+            let checkpoint = std::fs::read(user_data::data_dir().join("youtube-playback.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<GuestCheckpoint>(&bytes).ok());
+            if let Some(checkpoint) = checkpoint.filter(|checkpoint| !checkpoint.tracks.is_empty()) {
+                d.player.send(PlayerCommand::Restore {
+                    label: checkpoint.label,
+                    uri: checkpoint.uri,
+                    tracks: checkpoint.tracks,
+                    index: 0,
+                    position_ms: checkpoint.position_ms,
+                    volume: d.prefs.volume,
+                });
             }
         }
         if spotify_authed
@@ -580,6 +601,15 @@ impl Desk {
         if cfg!(test) {
             return;
         }
+        self.save_playback_checkpoint();
+        if let Ok(bytes) = serde_json::to_vec(&self.extra) {
+            let _ = user_data::write_settings(&extras_path(), &bytes);
+        }
+    }
+    fn save_playback_checkpoint(&mut self) {
+        if cfg!(test) {
+            return;
+        }
         let a = self.player.snapshot();
         let p = &mut self.prefs;
         if self.v.snapshot_ready {
@@ -589,6 +619,27 @@ impl Desk {
                 p.auto_advance = a.auto_advance;
                 p.repeat = format!("{:?}", a.repeat).to_lowercase();
             }
+        }
+        if self.extra.service == MusicService::YouTubeMusic {
+            let is_guest_track = |track: &Track| {
+                rustify_core::ytm::is_ytm_uri(&track.uri) || local_files::is_local_uri(&track.uri)
+            };
+            if let Some(track) = a.now_playing.as_ref().filter(|track| is_guest_track(track)) {
+                let tracks = std::iter::once(track)
+                    .chain(a.upcoming.iter().map(|item| &item.track).filter(|track| is_guest_track(track)))
+                    .take(64).cloned().collect();
+                let checkpoint = GuestCheckpoint {
+                    label: a.context_label.clone(),
+                    uri: a.context_uri.clone(),
+                    tracks,
+                    position_ms: if a.position_ms >= a.duration_ms { 0 } else { a.position_ms },
+                };
+                if let Ok(bytes) = serde_json::to_vec(&checkpoint) {
+                    let _ = user_data::write_settings(&user_data::data_dir().join("youtube-playback.json"), &bytes);
+                }
+            }
+            user_data::save_preferences(p);
+            return;
         }
         if let Some(t) = a.now_playing.as_ref().filter(|t| t.narration.is_none()) {
             if !self.jobs.user.is_empty() {
@@ -608,9 +659,6 @@ impl Desk {
             };
         }
         user_data::save_preferences(p);
-        if let Ok(bytes) = serde_json::to_vec(&self.extra) {
-            let _ = user_data::write_settings(&extras_path(), &bytes);
-        }
     }
     pub fn cancel_youtube_account_task(&mut self) {
         if let Some(task) = self.v.youtube_account_task.take() {
@@ -943,6 +991,9 @@ impl Desk {
         }
     }
     pub fn saved(&self, u: &str) -> bool {
+        if rustify_core::ytm::is_ytm_uri(u) || local_files::is_local_uri(u) {
+            return self.extra.youtube_favorites.iter().any(|track| track.uri == u);
+        }
         if let Some(value) = self.v.membership.get(u) {
             return *value;
         }
@@ -1786,6 +1837,10 @@ impl Desk {
         self.audio = display;
         self.touch_library();
         self.remember_played();
+        if self.local.is_playing() && ctx.time - self.v.playback_checkpoint_at >= 10. {
+            self.v.playback_checkpoint_at = ctx.time;
+            self.save_playback_checkpoint();
+        }
         self.dj_tick(ctx);
         self.sleep_poll(Some(ctx));
         ctx.quality = if self.extra.eco {
@@ -1794,10 +1849,45 @@ impl Desk {
             Quality::Reduced
         };
         ctx.theme.reduce_motion = self.extra.reduce;
+        if self.is_ytm() && self.v.youtube_signed_in && self.v.youtube_account_task.is_none()
+            && self.jobs.youtube_account.session_is_absent()
+        {
+            self.v.youtube_signed_in = false;
+            self.pages.retain(|route, _| !matches!(route, Route::Library(_)));
+            self.v.found = Default::default();
+            self.reload(Route::library());
+            ctx.toast(Some(Icon::Warning), tr("YouTube session expired. Sign in again to access your account."));
+        }
         for _ in 0..10 {
             let Ok(evt) = self.rx.try_recv() else { break };
             match evt {
                 Event::Outputs(list) => self.v.outputs = Some(list),
+                Event::GuestPlaylistImported(result) => match result {
+                    Ok(playlist) => {
+                        self.extra.youtube_playlists.push(playlist);
+                        self.save();
+                        ctx.toast(None, tr("Local playlist imported."));
+                    }
+                    Err(()) => ctx.toast(Some(Icon::Warning), tr("Could not import the local playlist.")),
+                },
+                Event::GuestPlaylistExported(succeeded) => {
+                    ctx.toast((!succeeded).then_some(Icon::Warning), if succeeded {
+                        tr("Local playlist exported.")
+                    } else {
+                        tr("Could not export the local playlist.")
+                    });
+                }
+                Event::YouTubeOAuthImported(result) => {
+                    self.v.youtube_account_task = None;
+                    if let Some(succeeded) = result {
+                        let message = if succeeded {
+                            tr("OAuth configuration imported.")
+                        } else {
+                            tr("Choose a valid Google Desktop OAuth JSON file.")
+                        };
+                        ctx.toast((!succeeded).then_some(Icon::Warning), message);
+                    }
+                }
                 Event::YouTubeAuthorization(url) if self.v.youtube_account_task.is_some() => {
                     ctx.host_commands.push(HostCommand::OpenUrl(url));
                 }

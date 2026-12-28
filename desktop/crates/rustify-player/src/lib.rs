@@ -240,6 +240,7 @@ pub enum PlayerCommand {
     CycleRepeat,
     SetRepeat(RepeatMode),
     SetAutoAdvance(bool),
+    SetLocalCrossfade(u64),
     /// How the songs of a context go over into each other, by the uris of the outgoing and the
     /// incoming one. An empty map turns it off.
     SetMix { context_uri: String, blends: HashMap<(String, String), Blend> },
@@ -467,6 +468,7 @@ pub struct QueueModel {
     revision: u64,
     skip_dj_speech: bool,
     blocked_artists: HashSet<String>,
+    local_crossfade_ms: u64,
     mix_context: String,
     blends: HashMap<(String, String), Blend>,
 }
@@ -492,6 +494,7 @@ impl Default for QueueModel {
             revision: 0,
             skip_dj_speech: false,
             blocked_artists: HashSet::new(),
+            local_crossfade_ms: 0,
             mix_context: String::new(),
             blends: HashMap::new(),
         }
@@ -752,13 +755,28 @@ impl QueueModel {
 
     /// The song `current` is to be blended into, and how.
     fn next_blend(&self, current: &Track) -> Option<(&Track, Blend)> {
-        if !self.auto_advance || self.repeat == RepeatMode::Track
-            || self.blends.is_empty() || self.context_uri != self.mix_context {
+        if !self.auto_advance || self.repeat == RepeatMode::Track {
             return None;
         }
         let next = self.peek_next().filter(|t| t.narration.is_none())?;
-        let blend = self.blends.get(&(current.uri.clone(), next.uri.clone()))?;
-        Some((next, *blend))
+        if self.context_uri == self.mix_context {
+            if let Some(blend) = self.blends.get(&(current.uri.clone(), next.uri.clone())) {
+                return Some((next, *blend));
+            }
+        }
+        if !rustify_core::local_files::is_local_uri(&current.uri)
+            || !rustify_core::local_files::is_local_uri(&next.uri)
+        {
+            return None;
+        }
+        let length_ms = self.local_crossfade_ms.min(current.duration_ms / 3).min(next.duration_ms / 3);
+        (length_ms > 0).then(|| (next, Blend {
+            leave_ms: current.duration_ms - length_ms,
+            length_ms,
+            speed: 1.,
+            volume: VolumeBlend::Smooth,
+            ..Default::default()
+        }))
     }
 
     /// Advances to a song that already plays. The queue may have changed since it was chosen.
@@ -2177,6 +2195,11 @@ impl Engine {
                 if self.refresh_duration() {
                     self.publish();
                 }
+            }
+            PlayerCommand::SetLocalCrossfade(milliseconds) => {
+                self.queue.local_crossfade_ms = milliseconds.min(12_000);
+                self.refresh_duration();
+                self.publish();
             }
             PlayerCommand::SetAutoAdvance(on) => {
                 self.queue.auto_advance = on;

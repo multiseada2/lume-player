@@ -29,8 +29,8 @@ pub fn video_id(url: &Url) -> Option<String> {
 
 #[cfg(windows)]
 pub mod embed {
-    use rust_glass::{Id, Rect, winit::window::Window};
-    use wry::{NewWindowResponse, WebView, WebViewBuilder, WebViewBuilderExtWindows, dpi, http};
+    use rust_glass::{winit::window::Window, Id, Rect};
+    use wry::{dpi, http, NewWindowResponse, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
     pub const SLOT: &str = "youtube-video-slot";
 
@@ -92,10 +92,10 @@ pub mod embed {
                     .inspect_err(|error| eprintln!("Lume YouTube player: {error}"))
                     .ok();
                 self.current = Some(id);
-            } else if (self.bounds != rect || self.scale != scale)
-                && let Some(view) = &self.view
-            {
-                let _ = view.set_bounds(bounds);
+            } else if self.bounds != rect || self.scale != scale {
+                if let Some(view) = &self.view {
+                    let _ = view.set_bounds(bounds);
+                }
             }
             self.bounds = rect;
             self.scale = scale;

@@ -674,7 +674,8 @@ impl App for Rustify {
             .ok()
             .and_then(|b| serde_json::from_slice::<model::Extras>(&b).ok())
             .is_some_and(|e| e.service == MusicService::YouTubeMusic);
-        if stored_ytm && (signed_out().exists() || login::load_stored_session().is_none()) {
+        let has_spotify_session = login::load_stored_session().is_some();
+        if (stored_ytm && signed_out().exists()) || (!signed_out().exists() && !has_spotify_session) {
             self.desk = Some(Desk::new_ytm());
         } else if !signed_out().exists() {
             self.connect(false)

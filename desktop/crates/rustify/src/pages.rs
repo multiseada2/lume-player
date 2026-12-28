@@ -1062,6 +1062,9 @@ impl Desk {
             return;
         }
         ui.space(16.);
+        if self.is_ytm() && id.is_empty() {
+            self.youtube_local_shelves(ui, h);
+        }
         let Some(h) = h else { return self.pending(ui, route) };
         if h.sections.is_empty() {
             self.v.home_prev = None;
@@ -1110,6 +1113,58 @@ impl Desk {
             self.v.home_prev = None;
         }
     }
+    fn youtube_local_shelves(&mut self, ui: &mut Ui, home: Option<&HomeData>) {
+        let favorites: Vec<_> = self.extra.youtube_favorites.iter().rev().take(12).map(|track| Card {
+            uri: track.uri.clone(),
+            kind: EntityKind::Track,
+            title: track.title.clone(),
+            subtitle: track.artist_names.clone(),
+            art: track.art.clone(),
+            color: track.color,
+            round: false,
+            track: Some(track.clone()),
+        }).collect();
+        let mut shelves = vec![HomeSection {
+            title: tr("Local favorites").into(),
+            subtitle: String::new(),
+            cards: favorites,
+        }];
+        if let Some(home) = home.filter(|_| !self.extra.youtube_history_disabled) {
+            let mut scores = std::collections::HashMap::new();
+            let mut seen = std::collections::HashSet::new();
+            for (index, play) in self.extra.played.iter().filter(|play| rustify_core::ytm::is_ytm_uri(&play.uri)).enumerate() {
+                if !play.subtitle.is_empty() {
+                    *scores.entry(play.subtitle.to_lowercase()).or_insert(0) += 100 / (index + 5);
+                }
+                seen.insert(play.uri.as_str());
+            }
+            for track in &self.extra.youtube_favorites {
+                if !track.artist_names.is_empty() {
+                    *scores.entry(track.artist_names.to_lowercase()).or_insert(0) += 20;
+                }
+            }
+            let mut candidates: Vec<_> = home.sections.iter().flat_map(|section| &section.cards)
+                .filter(|card| card.kind == EntityKind::Track && seen.insert(card.uri.as_str()))
+                .filter_map(|card| {
+                    let artist = card.track.as_ref().map(|track| track.artist_names.as_str()).unwrap_or(&card.subtitle).to_lowercase();
+                    scores.get(&artist).map(|score| (*score, artist, card))
+                })
+                .collect();
+            candidates.sort_by_key(|(score, _, _)| std::cmp::Reverse(*score));
+            let mut artists = std::collections::HashSet::new();
+            let cards = candidates.into_iter().filter(|(_, artist, _)| artists.insert(artist.clone()))
+                .take(8).map(|(_, _, card)| card.clone()).collect();
+            shelves.push(HomeSection {
+                title: tr("Based on your listening").into(),
+                subtitle: String::new(),
+                cards,
+            });
+        }
+        ui.scope_id(ui.make_id("youtube-local-shelves"), |ui| {
+            self.home_body(ui, &HomeData { sections: shelves, ..Default::default() });
+        });
+    }
+
     fn home_body(&mut self, ui: &mut Ui, h: &HomeData) {
         let Some(first) = h.sections.first() else {
             return;

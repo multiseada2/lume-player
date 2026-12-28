@@ -27,6 +27,9 @@ pub enum Event {
     Outputs(Vec<(String, String)>),
     Account(String, String),
     YouTubeAuthorization(String),
+    YouTubeOAuthImported(Option<bool>),
+    GuestPlaylistImported(Result<GuestPlaylist, ()>),
+    GuestPlaylistExported(bool),
     YouTubeAccount { signing_in: bool, succeeded: bool },
     Saved(String, u64, bool),
     Page(Route, u64, Result<Arc<Page>, &'static str>),
@@ -98,6 +101,62 @@ impl Jobs {
             jobs.send(Event::YouTubeAccount { signing_in, succeeded: result.is_ok() });
         })
     }
+    pub fn import_youtube_oauth(&self) -> tokio::task::JoinHandle<()> {
+        let jobs = self.clone();
+        tokio::spawn(async move {
+            let picked = tokio::task::spawn_blocking(native::pick_json).await.ok().flatten();
+            let result = match picked {
+                Some(path) => Some(jobs.youtube_account.import_config(std::path::Path::new(&path)).await.is_ok()),
+                None => None,
+            };
+            jobs.send(Event::YouTubeOAuthImported(result));
+        })
+    }
+    pub fn import_guest_playlist(&self) {
+        let jobs = self.clone();
+        tokio::task::spawn_blocking(move || {
+            use std::io::Read;
+            let Some(path) = native::pick_json() else { return };
+            let read = || -> Option<GuestPlaylist> {
+                let mut bytes = Vec::new();
+                std::fs::File::open(path).ok()?.take(4 * 1024 * 1024 + 1).read_to_end(&mut bytes).ok()?;
+                if bytes.len() > 4 * 1024 * 1024 {
+                    return None;
+                }
+                let mut playlist: GuestPlaylist = serde_json::from_slice(&bytes).ok()?;
+                playlist.name = playlist.name.trim().chars().take(100).collect();
+                playlist.tracks.retain_mut(|track| {
+                    if let Some(local) = local_files::track_for_uri(&track.uri) {
+                        *track = local;
+                        return true;
+                    }
+                    track.playable && rustify_core::ytm::ytm_kind(&track.uri) == Some("track")
+                        && rustify_core::ytm::ytm_id(&track.uri).is_some_and(|id| {
+                            id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+                        })
+                });
+                (!playlist.name.is_empty() && !playlist.tracks.is_empty()).then_some(playlist)
+            };
+            jobs.send(Event::GuestPlaylistImported(read().ok_or(())));
+        });
+    }
+
+    pub fn export_guest_playlist(&self, playlist: GuestPlaylist) {
+        let jobs = self.clone();
+        tokio::task::spawn_blocking(move || {
+            use std::io::Write;
+            let Some(folder) = native::pick_folder() else { return };
+            let result = (|| {
+                let bytes = serde_json::to_vec_pretty(&playlist)?;
+                let filename = format!("Lume-{}.json", uuid::Uuid::new_v4());
+                let mut file = std::fs::OpenOptions::new().write(true).create_new(true)
+                    .open(std::path::Path::new(&folder).join(filename))?;
+                file.write_all(&bytes)
+            })();
+            jobs.send(Event::GuestPlaylistExported(result.is_ok()));
+        });
+    }
+
     /// Changes the display name of the signed-in listener.
     pub fn set_profile_name(&self, username: String, name: String) {
         let j = self.clone();

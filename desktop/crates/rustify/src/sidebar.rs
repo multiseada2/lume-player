@@ -344,6 +344,11 @@ impl Desk {
     /// Keeps the song that has just begun for the list of played ones.
     pub fn remember_played(&mut self) {
         let Some(t) = self.audio.now_playing.as_ref().filter(|t| self.audio.is_playing() && t.uri != self.v.played_last) else { return };
+        if rustify_core::ytm::is_ytm_uri(&t.uri)
+            && (self.extra.youtube_history_disabled || self.audio.position_ms < 10_000.min(t.duration_ms / 2))
+        {
+            return;
+        }
         self.v.played_last = t.uri.clone();
         if t.narration.is_some() || local_files::is_local_uri(&t.uri) || self.extra.played.first().is_some_and(|p| p.uri == t.uri) {
             return;

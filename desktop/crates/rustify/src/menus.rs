@@ -328,7 +328,14 @@ impl Desk {
                     list.push(Entry::new(Icon::Photo, tr("Watch on YouTube"), Do::WatchYouTube(url)));
                 }
                 list.push(Entry::new(Icon::Forward, tr("Play next"), Do::Queue(true)));
-                if !local {
+                if local || rustify_core::ytm::is_ytm_uri(&track.uri) {
+                    let saved = self.saved(&track.uri);
+                    list.push(Entry::new(
+                        Icon::Heart,
+                        if saved { tr("Remove local favorite") } else { tr("Add local favorite") },
+                        Do::Change(Change::Like(track.clone(), !saved)),
+                    ));
+                } else {
                     list.push(
                         Entry::submenu(
                             Icon::Plus,
@@ -349,18 +356,8 @@ impl Desk {
                             Do::Change(Change::Like(track.clone(), !saved)),
                         ));
                     }
-                    list.push(Entry::new(
-                        Icon::Queue,
-                        tr("Add to queue"),
-                        Do::Queue(false),
-                    ));
-                } else {
-                    list.push(Entry::new(
-                        Icon::Queue,
-                        tr("Add to queue"),
-                        Do::Queue(false),
-                    ));
                 }
+                list.push(Entry::new(Icon::Queue, tr("Add to queue"), Do::Queue(false)));
                 if !local && offline::can_download(&track) {
                     if self
                         .download

@@ -24,7 +24,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop -> target
-          save-if: ${{ always() }}
+          save-if: 'true'
       - name: Check Windows code
         run: cargo check --workspace --locked
       - name: Build portable test executable

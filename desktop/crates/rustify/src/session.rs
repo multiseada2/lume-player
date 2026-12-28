@@ -288,6 +288,7 @@ impl Desk {
                 ..Default::default()
             },
         };
+        extra.ambient_motion=extra.ambient_motion.migrated();
         if !spotify_authed {
             extra.service = MusicService::YouTubeMusic;
         }
@@ -360,6 +361,8 @@ impl Desk {
         player.set_volume(prefs.volume);
         player.send(PlayerCommand::SkipDjSpeech(extra.skip_dj_speech));
         player.equalizer().configure(extra.eq_config());
+        extra.playback_effects=extra.playback_effects.sanitized();
+        player.equalizer().effects.set(extra.playback_effects);
         player.send(PlayerCommand::SetOutput(extra.output.clone()));
         player.set_auto_advance(prefs.auto_advance);
         player.send(PlayerCommand::SetLocalCrossfade(extra.local_crossfade_ms));
@@ -434,6 +437,9 @@ impl Desk {
             #[cfg(feature = "lab")]
             lab: Default::default(),
         };
+        // Existing sessions never need a new connection just because the app was updated.
+        if spotify_authed || d.jobs.ytm.session.connected(){d.extra.accounts_offered=true;}
+        if !d.extra.accounts_offered {d.route=Route::Settings;}
         d.v.connect = d.connect.snapshot();
         if language_first || discord_migrated || new_id || search_history_migrated || !spotify_authed {
             d.save();
@@ -672,7 +678,13 @@ impl Desk {
                 }
                 ctx.request_repaint();
             }
-            Ok(false)=>{},
+            Ok(false)=>{
+                // Returning from Google can reuse the saved session. Still validate this login attempt.
+                if self.v.youtube_login_pending && self.jobs.ytm.session.connected()
+                    && !self.loading.contains_key(&Route::Profile) {
+                    self.reload(Route::Profile);
+                }
+            },
             Err(_)=>ctx.toast(Some(Icon::Warning),tr("Couldn’t update the YouTube account. Try again.")),
         }
     }
@@ -1821,6 +1833,11 @@ impl Desk {
         }
     }
     pub fn tick(&mut self, ctx: &mut Context) {
+        if self.v.youtube_login_pending && self.v.youtube_login_started.is_some_and(|start|ctx.time-start>=120.) {
+            self.v.youtube_login_pending=false;
+            self.v.youtube_login_error=Some(tr("YouTube sign-in timed out. Try again.").into());
+            ctx.request_repaint();
+        }
         if self.is_ytm() && self.jobs.ytm.session.connected() && ctx.time>=self.v.youtube_sync_due {
             self.v.youtube_sync_due=ctx.time+300.;
             if !self.loading.contains_key(&Route::library()) && self.pages.contains_key(&Route::library()) {
@@ -1968,6 +1985,7 @@ impl Desk {
                             if let Page::Profile(user) = p.as_ref() {
                                 if youtube && self.v.youtube_login_pending && !user.username.is_empty() {
                                     self.v.youtube_login_pending=false;
+                                    self.v.youtube_login_started=None;
                                     if self.route==Route::YouTubeVideos { self.go(Route::library()); }
                                 }
                                 self.art.preload_avatar(ctx, &self.jobs, &user.avatar, self.extra.artwork);
@@ -2058,6 +2076,10 @@ impl Desk {
                             }
                         }
                         Err(e) => {
+                            if youtube && r==Route::Profile && self.v.youtube_login_pending {
+                                self.v.youtube_login_pending=false;
+                                self.v.youtube_login_error=Some(tr("Couldn’t update the YouTube account. Try again.").into());
+                            }
                             if self.v.edit_when_ready.as_deref() == Some(r.uri()) {
                                 self.v.edit_when_ready = None;
                             }

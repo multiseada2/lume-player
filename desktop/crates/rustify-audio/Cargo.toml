@@ -9,6 +9,7 @@ license.workspace = true
 lab = []
 
 [dependencies]
+soundtouch = { version = "0.5.4", features = ["bundled"] }
 lewton = "0.10"
 cpal = "0.18"
 claxon = "0.4"

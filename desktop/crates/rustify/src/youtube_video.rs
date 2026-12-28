@@ -137,7 +137,9 @@ pub mod embed {
 
         pub fn command(&mut self, command: super::VideoCommand) {
             if let Some(view) = &self.view {
-                if matches!(command, super::VideoCommand::ResetSession) {
+                if matches!(command,super::VideoCommand::RestartLogin){
+                    let _=view.load_url(super::GOOGLE_LOGIN);
+                } else if matches!(command, super::VideoCommand::ResetSession) {
                     self.account = None;
                     let _ = view.clear_all_browsing_data();
                 } else if let Some(script) = command.script() {
@@ -351,6 +353,7 @@ pub enum VideoCommand {
     Slower,
     Faster,
     ResetSession,
+    RestartLogin,
 }
 impl VideoCommand {
     pub fn script(self) -> Option<&'static str> {

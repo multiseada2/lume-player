@@ -1875,3 +1875,5 @@ mod tests {
         assert_eq!(blocks[2][0].0, "End.");
     }
 }
+
+pub fn note(ui:&mut Ui,s:&str){ui.styled_text(s,TextStyle::new(14.).wrap(ui.available_width()),muted_color());}

@@ -132,9 +132,10 @@ pub(crate) fn write_private(path: &Path, value: &impl Serialize) -> Result<(), S
             .open(&tmp)?;
         fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
         file.write_all(&data)?;
+        file.sync_all()?;
     }
     #[cfg(not(unix))]
-    fs::write(&tmp, &data)?;
+    {use std::io::Write;let mut file=fs::File::create(&tmp)?;file.write_all(&data)?;file.sync_all()?;}
     fs::rename(&tmp, path)?;
     Ok(())
 }

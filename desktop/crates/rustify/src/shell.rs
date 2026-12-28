@@ -294,13 +294,7 @@ impl Desk {
     pub fn shell(&mut self, ctx: &mut Context, g: ImageId) {
         #[cfg(feature = "lab")]
         self.lab_keys(ctx);
-        if cfg!(windows) && !cfg!(test) {
-            let key = Id::new("lume-next-update-check");
-            if ctx.time >= ctx.get::<f64>(key) {
-                self.updater.check(false);
-                ctx.set(key, ctx.time + 6. * 3600.);
-            }
-        }
+        self.updater.automatic();
         let show_news = self.begin(ctx);
         css::set_skin(self.extra.skin.unwrap_or_default());
         self.look.apply(ctx);

@@ -44,6 +44,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $exe = "Lume-Desktop-Windows-x64.exe"
           Copy-Item "target/release/Rustify.exe" "../$exe"
+          ./scripts/sign-windows.ps1 -Path "../$exe"
           $hash = (Get-FileHash "../$exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $exe" | Set-Content "../$exe.sha256" -Encoding ascii
 

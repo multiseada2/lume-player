@@ -18,19 +18,12 @@ const TRAILER: &[u8; 13] = b"Lume.Setup.v1";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub fn is_setup(file: &mut File) -> io::Result<bool> {
-    let mut tail = [0; TRAILER.len()];
-    file.seek(SeekFrom::End(-(tail.len() as i64)))?;
-    file.read_exact(&mut tail)?;
-    Ok(&tail == TRAILER)
+    Ok(crate::installer_payload::range(file)?.is_some())
 }
-
 fn copy_payload(source: &Path, dest: &Path) -> Result<()> {
-    let mut input = File::open(source)?;
-    let mut size = input.metadata()?.len();
-    if is_setup(&mut input)? {
-        size -= TRAILER.len() as u64;
-    }
-    input.rewind()?;
+    let mut input=File::open(source)?;
+    let (offset,size)=crate::installer_payload::range(&mut input)?.unwrap_or((0,input.metadata()?.len()));
+    input.seek(SeekFrom::Start(offset))?;
     let mut output = File::create_new(dest)?;
     if io::copy(&mut input.take(size), &mut output)? != size {
         return Err(tr("Incomplete installer. Download Lume again.").into());

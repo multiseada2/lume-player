@@ -1,34 +1,22 @@
-//! Bounded decorative scenes shared by both desktop themes. No audio capture.
+//! Bounded backgrounds driven by the local audio spectrum. No device capture.
 use super::*;
 use rust_glass::paint::{ImageId, Painter};
 use rustify_player::Spectrum;
 
-pub const MODES: [AmbientMotion; 11] = [
+pub const MODES: [AmbientMotion; 5] = [
     AmbientMotion::Still,
-    AmbientMotion::Drift,
-    AmbientMotion::Pulse,
-    AmbientMotion::Orbit,
+    AmbientMotion::LiveSpectrum,
     AmbientMotion::Wave,
     AmbientMotion::Aurora,
-    AmbientMotion::LiquidInk,
     AmbientMotion::Prism,
-    AmbientMotion::Constellation,
-    AmbientMotion::Vinyl,
-    AmbientMotion::LiveSpectrum,
 ];
-pub fn names() -> [&'static str; 11] {
+pub fn names() -> [&'static str; 5] {
     [
         tr("Still"),
-        tr("Drift"),
-        tr("Pulse"),
-        tr("Orbit"),
+        tr("Live spectrum"),
         tr("Wave"),
         tr("Aurora"),
-        tr("Liquid ink"),
         tr("Prism"),
-        tr("Constellation"),
-        tr("Vinyl"),
-        tr("Live spectrum"),
     ]
 }
 #[derive(Default)]
@@ -39,6 +27,8 @@ pub struct AmbientState {
     spectrum: Option<Spectrum>,
     levels: [f32; 3],
     sampled: f64,
+    bass_average: f32,
+    beat: f32,
 }
 pub enum Layer {
     Glow(Rect, Color),
@@ -71,6 +61,7 @@ impl Desk {
             &self.audio
         };
         let track = a.now_playing.as_ref().map(|t| t.uri.as_str()).unwrap_or("");
+        let remote = self.remote_target().is_some();
         let state = &mut self.v.ambient;
         if state.track != track {
             state.track = track.into();
@@ -79,6 +70,8 @@ impl Desk {
                 .fold(ctx.frame, |s, b| s.wrapping_mul(31).wrapping_add(b as u64));
             state.mode = next_mode(state.mode, seed);
             state.levels = [0.; 3];
+            state.bass_average = 0.;
+            state.beat = 0.;
         }
         let mode = if self.extra.reduce || ctx.theme.reduce_motion || self.extra.eco {
             AmbientMotion::Still
@@ -87,31 +80,50 @@ impl Desk {
         } else {
             self.extra.ambient_motion
         };
-        let moving =
-            mode != AmbientMotion::Still && (a.is_playing() || self.route == Route::Settings);
-        if moving {
-            state.seconds +=
-                ctx.dt.min(1. / 24.) * [0.35, 0.65, 1.][self.extra.ambient_speed.min(2) as usize];
-            ctx.request_repaint_after(Duration::from_millis(33));
-        }
-        if mode == AmbientMotion::LiveSpectrum && moving && ctx.time - state.sampled >= 0.033 {
+        let live = self.local.is_playing() && self.v.youtube_web_playback.is_none() && !remote;
+        let moving = mode != AmbientMotion::Still && live;
+        if moving && ctx.time - state.sampled >= 0.033 {
             state.spectrum.get_or_insert_with(Default::default).read(
                 self.player.equalizer(),
                 &[30., 250., 4000., 16000.],
                 &mut state.levels,
             );
+            let bass = state.levels[0];
+            if bass > state.bass_average * 1.18 + 0.04 {
+                state.beat = 1.;
+            }
+            state.bass_average += (bass - state.bass_average) * 0.04;
             state.sampled = ctx.time;
         }
-        let live = a.is_playing() && (self.is_ytm() || self.remote_target().is_none());
+        if moving {
+            state.beat = (state.beat - ctx.dt * 3.).max(0.);
+            let energy = state.levels.iter().sum::<f32>() / 3.;
+            state.seconds += ctx.dt.min(1. / 24.)
+                * energy
+                * [0.35, 0.65, 1.][self.extra.ambient_speed.min(2) as usize];
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
         let state = &self.v.ambient;
         scene(
-            mode,
+            if live {
+                mode.migrated()
+            } else {
+                AmbientMotion::Still
+            },
             area,
             state.seconds,
             accent_color(),
             self.extra.ambient_intensity,
             self.extra.ambient_quality,
-            if live { state.levels } else { [0.12; 3] },
+            if live {
+                [
+                    (state.levels[0] + state.beat * 0.2).min(1.),
+                    state.levels[1],
+                    state.levels[2],
+                ]
+            } else {
+                [0.; 3]
+            },
         )
     }
 }
@@ -125,7 +137,13 @@ fn scene(
     levels: [f32; 3],
 ) -> Vec<Layer> {
     let mut out = Vec::with_capacity(96);
-    let gain = [0.14, 0.25, 0.38][intensity.min(2) as usize];
+    let energy = levels.iter().sum::<f32>() / 3.;
+    let gain = [0.14, 0.25, 0.38][intensity.min(2) as usize]
+        * if mode == AmbientMotion::Still {
+            1.
+        } else {
+            0.3 + energy
+        };
     let (h, s, v) = color.to_hsv();
     let colors = [
         color,
@@ -154,7 +172,14 @@ fn scene(
             color,
             1.,
         ),
-        AmbientMotion::Wave => glow(0.5 + time.sin() * 0.35, 0.5, 0.5, 1.8, color, 1.),
+        AmbientMotion::Wave => glow(
+            0.5 + time.sin() * 0.35,
+            0.5,
+            0.15 + levels[0] * 0.6,
+            1.8,
+            color,
+            1.,
+        ),
         AmbientMotion::Aurora => {
             for i in 0..(3 + quality.min(2)) {
                 let n = i as f32;
@@ -162,7 +187,8 @@ fn scene(
                     let x = j as f32 / 4.;
                     glow(
                         x,
-                        0.28 + (x * 3. + time * 0.5 + n).sin() * 0.18 + n * 0.12,
+                        0.28 + (x * 3. + time * 0.5 + n).sin() * (0.06 + levels[0] * 0.2)
+                            + n * 0.12,
                         0.65,
                         0.22,
                         colors[i as usize % 3],
@@ -205,7 +231,7 @@ fn scene(
                 out.push(Layer::Line(
                     point(x, 0.),
                     point(x + 0.18, 1.),
-                    2. + n,
+                    2. + n + levels[1] * 4.,
                     colors[i as usize % 3].fade(gain * 0.5),
                 ));
                 out.push(Layer::Line(

@@ -791,6 +791,9 @@ impl Desk {
         if let Some(presence)=&self.presence { presence.clear(); }
         self.v.last_presence=None;
         self.v.youtube_login_pending=url == crate::youtube_video::GOOGLE_LOGIN;
+        self.v.youtube_login_started=self.v.youtube_login_pending.then_some(ctx.time);
+        self.v.youtube_login_error=None;
+        if self.v.youtube_login_pending {ctx.set(Id::new("youtube-video-command"),crate::youtube_video::VideoCommand::RestartLogin);}
         self.v.youtube_web_playback=None;
         if self.audio.is_playing() {
             self.toggle();

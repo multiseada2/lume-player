@@ -740,6 +740,7 @@ struct Transfer {
 }
 
 pub struct Updater {
+    automatic_at: Option<std::time::Instant>,
     check_rx: Option<Receiver<Result<Option<UpdateRelease>, String>>>,
     manual: bool,
     offer: Option<UpdateRelease>,
@@ -757,6 +758,7 @@ pub struct Updater {
 impl Default for Updater {
     fn default() -> Self {
         Self {
+            automatic_at: None,
             check_rx: None,
             manual: false,
             offer: None,
@@ -781,6 +783,13 @@ impl Drop for Updater {
 }
 
 impl Updater {
+    pub fn automatic(&mut self){
+        if cfg!(windows) && !cfg!(test) && self.offer.is_none() && self.check_rx.is_none() && self.transfer.is_none()
+            && self.automatic_at.is_none_or(|at|at.elapsed()>=Duration::from_secs(6*3600)) {
+            self.automatic_at=Some(std::time::Instant::now());
+            self.check(false);
+        }
+    }
     pub fn check(&mut self, manual: bool) {
         if self.check_rx.is_some() || self.transfer.is_some() {
             return;

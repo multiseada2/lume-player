@@ -1,4 +1,18 @@
 {
+ "Complete sign-in in the Google page below.": "Conclua o login na página do Google abaixo.",
+ "Connect your accounts": "Conecte suas contas",
+ "Both accounts are optional. You can connect them later in Settings.": "As duas contas são opcionais. Você pode conectá-las depois nas configurações.",
+ "Skip for now": "Pular por enquanto",
+ "Playback effects": "Efeitos de reprodução",
+ "Effects apply to local audio only. Videos and remote playback keep their original sound.": "Os efeitos se aplicam apenas ao áudio local. Vídeos e reprodução remota mantêm o som original.",
+ "Playback speed": "Velocidade de reprodução",
+ "Pitch": "Tom",
+ "Original": "Original",
+ "Slowed + Reverb": "Slowed + Reverb",
+ "Sped Up": "Sped Up",
+ "Save current preset": "Salvar preset atual",
+ "Audio-reactive backgrounds require local playback. Videos and remote playback use a static background.": "Fundos reativos precisam de áudio local. Vídeos e reprodução remota usam um fundo estático.",
+
  "Sync playlists": "Sincronizar playlists",
  "YouTube requires sign-in for this item.": "O YouTube exige login para este conteúdo.",
  "YouTube declined playback. Try another track or open the video in YouTube.": "O YouTube recusou a reprodução. Tente outra faixa ou abra o vídeo no YouTube.",

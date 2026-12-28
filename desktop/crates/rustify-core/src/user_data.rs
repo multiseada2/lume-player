@@ -94,7 +94,7 @@ pub fn save_liked_to(path: &Path, tracks: &[Track]) -> Result<(), SpotifyError> 
     }
     let bytes = serde_json::to_vec_pretty(tracks)?;
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, bytes)?;
+    {use std::io::Write;let mut file=fs::File::create(&tmp)?;file.write_all(&bytes)?;file.sync_all()?;}
     fs::rename(&tmp, path)?;
     Ok(())
 }
@@ -215,7 +215,7 @@ pub fn write_settings(path: &Path, bytes: &[u8]) -> Result<(), SpotifyError> {
         fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, bytes)?;
+    {use std::io::Write;let mut file=fs::File::create(&tmp)?;file.write_all(&bytes)?;file.sync_all()?;}
     fs::rename(&tmp, path)?;
     Ok(())
 }

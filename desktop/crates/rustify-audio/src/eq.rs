@@ -151,6 +151,7 @@ impl EqConfig {
 
 #[derive(Debug)]
 pub struct EqShared {
+    pub effects: crate::effects::EffectsControl,
     settings: Mutex<(EqConfig, f32)>,
     rate: AtomicU32,
     version: AtomicU64,
@@ -165,6 +166,7 @@ impl EqShared {
     pub fn new() -> Self {
         Self {
             settings: Mutex::new((EqConfig::default(), 0.)),
+            effects: Default::default(),
             rate: AtomicU32::new(48000),
             version: AtomicU64::new(1),
             tap: Tap::default(),

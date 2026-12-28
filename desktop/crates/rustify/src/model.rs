@@ -503,7 +503,6 @@ pub fn playlist_sort_order(tracks: &[Track], setting: PlaylistSortSetting) -> Ve
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AmbientMotion {
     Still,
-    #[default]
     Drift,
     Pulse,
     Orbit,
@@ -513,9 +512,15 @@ pub enum AmbientMotion {
     Prism,
     Constellation,
     Vinyl,
+    #[default]
     LiveSpectrum,
 }
 
+impl AmbientMotion {
+    pub fn migrated(self)->Self {
+        match self { Self::Still|Self::LiveSpectrum|Self::Wave|Self::Aurora|Self::Prism=>self,_=>Self::LiveSpectrum }
+    }
+}
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct GuestCheckpoint {
     pub label: String,
@@ -535,6 +540,9 @@ fn ambient_balanced() -> u8 { 1 }
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Extras {
+    pub accounts_offered: bool,
+    pub playback_effects: rustify_player::PlaybackEffects,
+    pub playback_presets: Vec<(String,rustify_player::PlaybackEffects)>,
     /// Version of the interface. `None` until the listener has chosen one.
     pub skin: Option<Skin>,
     /// Active music service (Spotify or YouTube Music).
@@ -917,6 +925,8 @@ pub struct View {
     pub search_filter: usize,
     pub youtube_sync_due: f64,
     pub youtube_login_pending: bool,
+    pub youtube_login_started: Option<f64>,
+    pub youtube_login_error: Option<String>,
     pub youtube_web_playback: Option<(crate::youtube_video::WebPlayback,f64)>,
     pub youtube_video_query: String,
     pub youtube_video_editing: bool,
@@ -1275,6 +1285,9 @@ mod tests {
     fn ambient_preferences_migrate_without_losing_existing_service_data() {
         let mut prefs: Extras = serde_json::from_str(r#"{"ambient_motion":"Orbit","youtube_favorites":[],"discord":false}"#).unwrap();
         assert_eq!(prefs.ambient_motion, AmbientMotion::Orbit);
+        prefs.ambient_motion=prefs.ambient_motion.migrated();
+        assert_eq!(prefs.ambient_motion,AmbientMotion::LiveSpectrum);
+        assert!(!prefs.discord);
         assert_eq!(prefs.ambient_intensity, 1);
         prefs.ambient_motion = AmbientMotion::Aurora;
         prefs.ambient_random = true;

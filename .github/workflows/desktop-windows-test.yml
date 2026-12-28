@@ -45,22 +45,34 @@ jobs:
           $setup = "dist/windows/Lume-$env:LUME_DESKTOP_VERSION-windows-x86_64-Setup.exe"
           $bytes = [IO.File]::ReadAllBytes((Resolve-Path $setup).Path)
           $length = (Get-Item $portable).Length
-          $trailer = [Text.Encoding]::ASCII.GetString($bytes, $length, $bytes.Length - $length)
-          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes, 0, $length))
-          if ($trailer -cne "Lume.Setup.v1" -or $hash -ne (Get-FileHash $portable).Hash) { throw "Invalid installer payload" }
+          $trailer = [Text.Encoding]::ASCII.GetString($bytes, $bytes.Length - 13, 13)
+          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes, (Get-Item "target/release/Rustify.exe").Length, $length))
+          if ($trailer -cne "Lume.Setup.v2" -or $hash -ne (Get-FileHash $portable).Hash) { throw "Invalid installer payload" }
           foreach ($file in @($portable, $setup)) {
             $digest = (Get-FileHash $file).Hash.ToLowerInvariant()
             "$digest  $(Split-Path $file -Leaf)" | Set-Content "$file.sha256" -Encoding ascii
           }
+      - name: Include notices and matching source
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse "licenses" "dist/windows/licenses"
+          git -C .. archive --format=zip --output=desktop/dist/windows/Lume-source-TEST.zip HEAD desktop .github/workflows docs/lume
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: Lume-Desktop-Setup-Windows-TEST
           retention-days: 7
           if-no-files-found: error
-          path: desktop/dist/windows/*-Setup.exe*
+          path: |
+            desktop/dist/windows/*-Setup.exe*
+            desktop/dist/windows/licenses/
+            desktop/dist/windows/Lume-source-TEST.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Lume-Desktop-Windows-TEST
           retention-days: 7
           if-no-files-found: error
-          path: desktop/dist/windows/*-x86_64.exe*
+          path: |
+            desktop/dist/windows/*-x86_64.exe*
+            desktop/dist/windows/licenses/
+            desktop/dist/windows/Lume-source-TEST.zip

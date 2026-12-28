@@ -1,4 +1,19 @@
 {
+
+ "Complete sign-in in the Google page below.": "Complete sign-in in the Google page below.",
+ "Connect your accounts": "Connect your accounts",
+ "Both accounts are optional. You can connect them later in Settings.": "Both accounts are optional. You can connect them later in Settings.",
+ "Skip for now": "Skip for now",
+ "Playback effects": "Playback effects",
+ "Effects apply to local audio only. Videos and remote playback keep their original sound.": "Effects apply to local audio only. Videos and remote playback keep their original sound.",
+ "Playback speed": "Playback speed",
+ "Pitch": "Pitch",
+ "Original": "Original",
+ "Slowed + Reverb": "Slowed + Reverb",
+ "Sped Up": "Sped Up",
+ "Save current preset": "Save current preset",
+ "Audio-reactive backgrounds require local playback. Videos and remote playback use a static background.": "Audio-reactive backgrounds require local playback. Videos and remote playback use a static background.",
+
  "Sync playlists": "Synchroniser les playlists",
  "YouTube requires sign-in for this item.": "YouTube exige une connexion.",
  "YouTube declined playback. Try another track or open the video in YouTube.": "Lecture refusée par YouTube. Essayez un autre titre ou ouvrez la vidéo sur YouTube.",

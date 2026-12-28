@@ -694,9 +694,11 @@ impl Output {
         rate: u32,
         title: &str,
         lost: Arc<AtomicBool>,
+        eq: Arc<EqShared>,
         #[allow(unused_mut)]
         mut fill: impl FnMut(&mut [f32]) + Send + 'static,
     ) -> Result<Stream, String> {
+        let mut fill=crate::effects::wrap(rate,self.format(rate).1 as usize,eq,fill);
         match self {
             #[cfg(any(test, feature = "lab"))]
             Self::Silent => {
@@ -886,7 +888,8 @@ impl Player {
         let mut level = initial_volume.clamp(0., 1.5);
         let mut splice = Splice::new(out_channels as usize, out_rate);
         let mut next = 0;
-        let stream = output.play(out_rate, title, lost.clone(), move |output: &mut [f32]| {
+        eq.effects.reset(Some(true));
+        let stream = output.play(out_rate, title, lost.clone(), eq.clone(), move |output: &mut [f32]| {
             fx.begin_buffer();
             let frames = output.len() / out_channels as usize;
             let out_ch = out_channels as usize;
@@ -1053,7 +1056,8 @@ impl Player {
         let mut cuts = 0;
         let mut edits = 0;
         let lost = Arc::new(AtomicBool::new(false));
-        let stream = output.play(out_rate, title, lost.clone(), move |output: &mut [f32]| {
+        shared.eq.effects.reset(Some(playing));
+        let stream = output.play(out_rate, title, lost.clone(), shared.eq.clone(), move |output: &mut [f32]| {
             fx.begin_buffer();
             let frames = output.len() / out_ch;
             let playing_now = sh.playing.load(Ordering::Relaxed);
@@ -1386,18 +1390,22 @@ impl Player {
         match &self.inner {
             PlayerInner::Full(f) => {
                 let now = !f.playing.load(Ordering::Relaxed);
+                f.eq.effects.reset(Some(now));
                 f.playing.store(now, Ordering::Relaxed);
                 now
             }
             PlayerInner::Stream(s) => {
                 let now = !s.shared.playing.load(Ordering::Relaxed);
+                s.shared.eq.effects.reset(Some(now));
                 s.shared.playing.store(now, Ordering::Relaxed);
                 now
             }
         }
     }
 
+    fn reset_effects(&self,playing:Option<bool>){match &self.inner {PlayerInner::Full(f)=>f.eq.effects.reset(playing),PlayerInner::Stream(s)=>s.shared.eq.effects.reset(playing)}}
     pub fn pause(&self) {
+        self.reset_effects(Some(false));
         match &self.inner {
             PlayerInner::Full(f) => f.playing.store(false, Ordering::Relaxed),
             PlayerInner::Stream(s) => s.shared.playing.store(false, Ordering::Relaxed),
@@ -1405,6 +1413,7 @@ impl Player {
     }
 
     pub fn resume(&self) {
+        self.reset_effects(Some(true));
         match &self.inner {
             PlayerInner::Full(f) => f.playing.store(true, Ordering::Relaxed),
             PlayerInner::Stream(s) => s.shared.playing.store(true, Ordering::Relaxed),
@@ -1432,6 +1441,7 @@ impl Player {
     }
 
     pub fn seek_ms(&self, ms: u64) -> Result<(), String> {
+        self.reset_effects(None);
         match &self.inner {
             PlayerInner::Full(f) => {
                 let total_out = f.src_frames * f.out_rate as u64 / f.src_rate as u64;

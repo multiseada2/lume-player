@@ -987,6 +987,23 @@ impl Desk {
         self.youtube_tabs(ui, true);
         ui.space(12.);
         page_title(ui, "Lume Player");
+        if self.v.youtube_login_pending {
+            note(ui,tr("Complete sign-in in the Google page below."));
+            let area=row(ui,36.);
+            if pill(ui,"youtube-cancel-login",area,tr("Cancel"),None,false) {
+                self.v.youtube_login_pending=false;
+                self.v.youtube_login_started=None;
+                self.go(Route::Settings);
+                return;
+            }
+        }
+        if let Some(message)=self.v.youtube_login_error.clone() {
+            note(ui,&message);
+            let area=row(ui,36.);
+            if pill(ui,"youtube-retry-login",area,tr("Try again"),None,false) {
+                self.watch_youtube(ui.ctx,crate::youtube_video::GOOGLE_LOGIN.into());
+            }
+        }
         let submit = ui.ctx.input.key(Key::Enter);
         let hint = tr("Search or paste a YouTube link");
         let width = ui.available_width().min(520.);

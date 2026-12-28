@@ -1328,8 +1328,148 @@ impl Desk {
             jobs.send(Event::Scanned(done.is_ok()))
         });
     }
+    fn playback_effect_settings(&mut self, ui: &mut Ui) {
+        use rustify_player::PlaybackEffects;
+        group(ui, tr("Playback effects"));
+        note(ui,tr("Effects apply to local audio only. Videos and remote playback keep their original sound."));
+        let mut effects = self.extra.playback_effects;
+        for (index, (name, value)) in [
+            ("Original", PlaybackEffects::default()),
+            (
+                "Slowed + Reverb",
+                PlaybackEffects {
+                    speed: 0.85,
+                    pitch: 0.92,
+                    reverb: 0.55,
+                },
+            ),
+            (
+                "Sped Up",
+                PlaybackEffects {
+                    speed: 1.25,
+                    pitch: 1.25,
+                    reverb: 0.,
+                },
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let area = row(ui, 36.);
+            if pill(
+                ui,
+                ("audio-preset", index),
+                area,
+                tr(name),
+                None,
+                effects == *value,
+            ) {
+                effects = *value;
+            }
+        }
+        let rates = [0.5, 0.65, 0.75, 0.85, 0.92, 1., 1.1, 1.25, 1.5, 1.75, 2.];
+        let names: Vec<_> = rates.iter().map(|r| format!("{r:.2}×")).collect();
+        let rate_names: Vec<_> = names.iter().map(String::as_str).collect();
+        for (index, label) in ["Playback speed", "Pitch"].iter().enumerate() {
+            let value = if index == 0 {
+                &mut effects.speed
+            } else {
+                &mut effects.pitch
+            };
+            let mut selected = rates
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| (**a - *value).abs().total_cmp(&(**b - *value).abs()))
+                .map_or(5, |(i, _)| i);
+            let area = self.setting(ui, tr(label));
+            if ui.in_rect(("audio-rate", index), area, |ui| {
+                ComboBox::new(&mut selected, &rate_names)
+                    .width(area.width())
+                    .show(ui)
+            }) {
+                *value = rates[selected];
+            }
+        }
+        let area = self.setting(ui, tr("Reverb"));
+        let names: Vec<_> = (0..=20).map(|i| format!("{}%", i * 5)).collect();
+        let mut selected = (effects.reverb * 20.).round() as usize;
+        let reverb_names: Vec<_> = names.iter().map(String::as_str).collect();
+        if ui.in_rect("audio-reverb", area, |ui| {
+            ComboBox::new(&mut selected, &reverb_names)
+                .width(area.width())
+                .show(ui)
+        }) {
+            effects.reverb = selected as f32 / 20.;
+        }
+        let area = row(ui, 36.);
+        if pill(
+            ui,
+            "save-audio-preset",
+            area,
+            tr("Save current preset"),
+            None,
+            false,
+        ) && self.extra.playback_presets.len() < 32
+        {
+            self.extra.playback_presets.push((
+                format!("{} {}", tr("Custom"), self.extra.playback_presets.len() + 1),
+                effects,
+            ));
+            self.save();
+        }
+        let mut remove = None;
+        for (i, (name, preset)) in self.extra.playback_presets.clone().iter().enumerate() {
+            let area = row(ui, 36.);
+            let width = area.width();
+            if pill(
+                ui,
+                ("custom-audio", i),
+                sub(area, 0., 0., width - 90., 32.),
+                name,
+                None,
+                effects == *preset,
+            ) {
+                effects = *preset;
+            }
+            if pill(
+                ui,
+                ("delete-audio", i),
+                sub(area, width - 86., 0., 86., 32.),
+                tr("Delete"),
+                None,
+                false,
+            ) {
+                remove = Some(i);
+            }
+        }
+        if let Some(index) = remove {
+            self.extra.playback_presets.remove(index);
+            self.save();
+        }
+        if effects != self.extra.playback_effects {
+            self.extra.playback_effects = effects.sanitized();
+            self.player
+                .equalizer()
+                .effects
+                .set(self.extra.playback_effects);
+            self.save();
+        }
+    }
     pub fn settings(&mut self, ui: &mut Ui) {
         page_title(ui, tr("Settings"));
+        if !self.extra.accounts_offered {
+            group(ui,tr("Connect your accounts"));
+            note(ui,tr("Both accounts are optional. You can connect them later in Settings."));
+            for (index,label) in ["Spotify","YouTube","Skip for now"].iter().enumerate(){
+                let area=row(ui,40.);
+                if pill(ui,("first-accounts",index),area,tr(label),None,false){
+                    self.extra.accounts_offered=true;
+                    self.save();
+                    match index {0=>self.v.login_spotify=true,1=>self.watch_youtube(ui.ctx,crate::youtube_video::GOOGLE_LOGIN.into()),_=>self.go(Route::home())}
+                }
+            }
+        }
+        self.playback_effect_settings(ui);
         let search = row(ui, 44.);
         let r = ui.in_rect("settings-search", sub(search, 0., 2., search.width(), 38.), |ui| {
             let a = ui.available();
@@ -1379,10 +1519,9 @@ impl Desk {
             group(ui, tr("YouTube Music account"));
             for (key, label, url) in [
                 ("youtube-web-login", tr("Sign in with Google"), crate::youtube_video::GOOGLE_LOGIN),
-                ("youtube-web-library", tr("Open my YouTube Music playlists"), "https://music.youtube.com/library/playlists"),
                 ("youtube-web-logout", tr("Sign out"), "https://accounts.google.com/Logout?continue=https%3A%2F%2Fwww.youtube.com%2F")
             ] {
-                if key=="youtube-web-logout" && !self.jobs.ytm.session.connected(){continue;}
+                if (key=="youtube-web-logout") != self.jobs.ytm.session.connected(){continue;}
                 let area = row(ui, 44.);
                 if pill(ui, key, area, label, None, false) {
                     if key=="youtube-web-logout" {
@@ -1780,12 +1919,12 @@ impl Desk {
             self.save();
         }
         if self.extra.ambient_motion == AmbientMotion::LiveSpectrum {
-            note(ui, tr("Live spectrum uses local playback; remote playback uses ambient motion."));
+            note(ui, tr("Audio-reactive backgrounds require local playback. Videos and remote playback use a static background."));
         }
         if !searching { crate::ambient::previews(self, ui); }
         let a = row(ui, 38.);
         if pill(ui, "reset-ambient", a, tr("Reset background"), None, false) {
-            self.extra.ambient_motion = AmbientMotion::Drift;
+            self.extra.ambient_motion = AmbientMotion::LiveSpectrum;
             self.extra.ambient_intensity = 1;
             self.extra.ambient_speed = 1;
             self.extra.ambient_quality = 1;

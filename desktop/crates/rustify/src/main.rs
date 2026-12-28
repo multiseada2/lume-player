@@ -49,6 +49,7 @@ mod ui_kit;
 mod updater;
 mod worker;
 mod youtube_video;
+mod installer_payload;
 
 use i18n::{format_count, format_duration_long, label, subtitle, tf, tr};
 use model::*;
@@ -581,6 +582,7 @@ impl App for Rustify {
         Some(Duration::from_millis(if self.desk.as_ref().is_some_and(Desk::remote_ab_active) { 125 } else { 400 }))
     }
     fn minimized_update(&mut self) {
+        if let Some(d)=&mut self.desk {d.updater.automatic();}
         self.poll_auth();
         self.sync_tray_visibility();
         if let Some(d) = &mut self.desk {

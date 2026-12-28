@@ -1881,6 +1881,9 @@ impl Desk {
                     self.v.youtube_account_task = None;
                     if let Some(succeeded) = result {
                         let message = if succeeded {
+                            if self.is_ytm() {
+                                self.v.youtube_account_task = Some(self.jobs.youtube_sign_in(true));
+                            }
                             tr("OAuth configuration imported.")
                         } else {
                             tr("Choose a valid Google Desktop OAuth JSON file.")

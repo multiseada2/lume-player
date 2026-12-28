@@ -705,8 +705,17 @@ impl Desk {
         let items = if root { self.found(false) } else { self.sorted(2, route, None, String::new()) }.unwrap_or_default();
         if items.is_empty() {
             if root && self.is_ytm() && !self.v.youtube_signed_in {
-                if state(ui, Icon::Library, tr("YouTube Music account"), "", Some((tr("Settings"), Icon::User))) {
-                    self.go(Route::Settings);
+                if self.v.youtube_account_task.is_some() {
+                    state(ui, Icon::Library, tr("Finish sign-in in your browser…"), "", None);
+                } else if self.jobs.youtube_account.configured() {
+                    if state(ui, Icon::Library, tr("YouTube Music account"), "", Some((tr("Sign in with Google"), Icon::User))) {
+                        self.v.youtube_account_task = Some(self.jobs.youtube_sign_in(true));
+                    }
+                } else if state(ui, Icon::Library, tr("YouTube Music account"),
+                    tr("Choose a valid Google Desktop OAuth JSON file."),
+                    Some((tr("Import OAuth configuration"), Icon::User))) && self.can_pick(ui.ctx)
+                {
+                    self.v.youtube_account_task = Some(self.jobs.import_youtube_oauth());
                 }
                 return;
             }
@@ -1380,6 +1389,9 @@ impl Desk {
                 }
                 if signed_in {
                     note(ui, tr("Connected to YouTube Music"));
+                    if let Some(name) = self.jobs.youtube_account.channel_name() {
+                        note(ui, &name);
+                    }
                 }
             } else {
                 note(ui, tr("Using YouTube Music without an account."));

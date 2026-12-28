@@ -106,6 +106,8 @@ fn now() -> u64 {
 
 #[derive(Serialize, Deserialize)]
 struct Session {
+    #[serde(default)]
+    channel_name: String,
     client_id: String,
     access_token: String,
     refresh_token: String,
@@ -154,6 +156,12 @@ impl Account {
 
     pub fn initially_connected(&self) -> bool {
         self.initially_connected
+    }
+
+    pub fn channel_name(&self) -> Option<String> {
+        let current = self.session.try_lock().ok()?;
+        let name = current.as_ref()?.channel_name.trim();
+        (!name.is_empty()).then(|| name.to_owned())
     }
 
     pub fn session_is_absent(&self) -> bool {
@@ -225,7 +233,7 @@ impl Account {
                 ("response_type", "code"),
                 ("scope", SCOPE),
                 ("access_type", "offline"),
-                ("prompt", "consent"),
+                ("prompt", "select_account consent"),
                 ("state", state.as_str()),
                 ("code_challenge", challenge.as_str()),
                 ("code_challenge_method", "S256"),
@@ -247,7 +255,21 @@ impl Account {
                 ],
             )
             .await?;
+        // Confirm that the granted scope can access YouTube before persisting a login.
+        let channels = self
+            .pages(
+                "channels",
+                &[("mine", "true"), ("part", "snippet")],
+                &reply.access_token,
+            )
+            .await?;
+        let channel_name = channels
+            .first()
+            .and_then(|channel| channel["snippet"]["title"].as_str())
+            .unwrap_or_default()
+            .to_owned();
         let session = Session {
+            channel_name,
             client_id: client.client_id.clone(),
             access_token: reply.access_token,
             refresh_token: reply

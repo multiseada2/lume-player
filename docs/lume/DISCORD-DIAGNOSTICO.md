@@ -16,10 +16,10 @@ Teste adicional com par de sockets local: servidor simulado lê os frames, envia
 
 ## Ainda pendente
 
-Application ID válido do Lume; confirmação do nome/arte no Developer Portal; Discord Desktop aberto no Windows; atividade habilitada nas configurações de privacidade do Discord; teste com cada serviço, reinício do Discord, vídeo minimizado e visualização por outro usuário. Perfis e aplicativos com níveis de privilégio diferentes no Windows também precisam de verificação no computador afetado. Não há diagnóstico suficiente para afirmar que uma dessas hipóteses é a causa naquele PC.
+Configuração de ícone/arte no Developer Portal; Discord Desktop aberto no Windows; atividade habilitada nas configurações de privacidade do Discord; teste com cada serviço, reinício do Discord, vídeo minimizado e visualização por outro usuário. Perfis e aplicativos com níveis de privilégio diferentes no Windows também precisam de verificação no computador afetado. Não há diagnóstico suficiente para afirmar que uma dessas hipóteses é a causa naquele PC.
 
 O teste real existente `live_discord_application` continua ignorado por exigir uma sessão Discord e configuração autorizadas. As verificações locais ficam em `/workspace/scratch/lume6/discord-deep-tests.log` e `web-video-presence-tests.log`.
 
 ## Application ID recebido
 
-O proprietário forneceu `1587191792527482924` nesta conversa. Esse ID passa a ser o padrão embutido no Lume; configurações explícitas continuam disponíveis. A chave pública não é usada pelo IPC e não foi incorporada. A falta de acesso às variáveis Actions deixa de impedir a configuração do executável. Continua pendente conferir o cartão no Discord Desktop real.
+O proprietário forneceu `1587191792527482924` nesta conversa. O endpoint público do Discord confirmou o nome `lume` e ausência de ícone cadastrado. Esse ID passa a ser o padrão embutido no Lume; configurações explícitas continuam disponíveis. A chave pública não é usada pelo IPC e não foi incorporada. A falta de acesso às variáveis Actions deixa de impedir a configuração do executável. Continua pendente conferir o cartão no Discord Desktop real.

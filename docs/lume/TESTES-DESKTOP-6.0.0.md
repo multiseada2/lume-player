@@ -1,4 +1,4 @@
-> Revisão posterior: o fluxo Google anterior foi removido a pedido do usuário. Relatos abaixo sobre tokens, cliente de build, importação e testes desse fluxo são históricos e não descrevem o código atual. A conta YouTube agora é acessada no perfil persistente WebView2; a biblioteca autenticada fica no site oficial, sem sincronização ao catálogo nativo. O login Windows ainda não foi validado.
+> Estado atual: o fluxo Google anterior foi removido. A sessão criada no WebView do Lume agora alimenta o perfil e a biblioteca nativa, conforme `SESSAO-WEB-YOUTUBE.md`. O Application ID Lume foi fornecido e configurado; consulte `DISCORD-DIAGNOSTICO.md`. Os relatos anteriores abaixo são históricos; serviços reais e cartão Discord ainda exigem teste no Windows.
 
 # Validação do Lume Desktop 6.0.0
 
@@ -57,3 +57,11 @@ A aba Windows passa a carregar o site oficial em WebView2, com Home, pesquisa, i
 A navegação principal aceita somente HTTPS em hosts exatos do YouTube/Google. Pop-ups são bloqueados. Nenhuma reprodução protegida foi buscada ou executada nesta validação. Não há garantia de ausência de anúncios; o player oficial aplica as condições da conta.
 
 As verificações silenciosas a cada seis horas e o diálogo de adiar/instalar já existiam em `shell.rs` e `updater.rs` e foram preservados. O polling acontece com o app desenhando; a execução minimizada por longos períodos ainda precisa ser validada.
+
+## Integração posterior: sessão nativa, avatar e presença de vídeo
+
+A suíte completa passou com **475 testes, 0 falhas e 24 ignorados** (`final-integrated-tests.log`). O transporte Discord teve oito testes aprovados e um teste real ignorado (`lume-discord-id-tests.log`), incluindo ping e fallback sobre sockets simulados. Três testes de navegação e metadados de vídeo passaram (`web-video-presence-tests.log`). O Clippy passou com avisos existentes (`final-presence-clippy.log`).
+
+O endpoint público Discord confirmou que `1587191792527482924` pertence à aplicação `lume`; ela não possui ícone cadastrado. Esse ID foi incorporado como padrão. A chave pública fornecida não é necessária no IPC. Essa consulta não confirma a apresentação real do cartão.
+
+A compilação Windows do candidato `961654e` passou no run `52369855605`; artefato `18080738093`. Não confundir com o executável anterior `e027590`, que não tem essas correções. A validação real de Google/YouTube/Discord continua pendente; o player independente sem anúncios não está implementado.

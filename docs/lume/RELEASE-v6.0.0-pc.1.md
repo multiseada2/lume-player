@@ -1,4 +1,4 @@
-> Revisão posterior: o fluxo Google anterior foi removido a pedido do usuário. Relatos abaixo sobre tokens, cliente de build, importação e testes desse fluxo são históricos e não descrevem o código atual. A conta YouTube agora é acessada no perfil persistente WebView2; a biblioteca autenticada fica no site oficial, sem sincronização ao catálogo nativo. O login Windows ainda não foi validado.
+> Estado atual: o fluxo Google anterior foi removido. A sessão criada no WebView do Lume agora alimenta o perfil e a biblioteca nativa, conforme `SESSAO-WEB-YOUTUBE.md`. O Application ID Lume foi fornecido e configurado; consulte `DISCORD-DIAGNOSTICO.md`. Os relatos anteriores abaixo são históricos; serviços reais e cartão Discord ainda exigem teste no Windows.
 
 # Lume Desktop 6.0.0 — candidata local para Windows
 

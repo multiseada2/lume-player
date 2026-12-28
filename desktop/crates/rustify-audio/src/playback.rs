@@ -430,7 +430,7 @@ struct StreamShared {
     handovers: AtomicU64,
     mixing: AtomicBool,
     playing: AtomicBool,
-    finished: AtomicBool,
+    finished: Arc<AtomicBool>,
     volume: AtomicU32,
     gain: AtomicU32,
     eq: Arc<EqShared>,
@@ -695,10 +695,11 @@ impl Output {
         title: &str,
         lost: Arc<AtomicBool>,
         eq: Arc<EqShared>,
+        source_finished:Arc<AtomicBool>,
         #[allow(unused_mut)]
         mut fill: impl FnMut(&mut [f32]) + Send + 'static,
     ) -> Result<Stream, String> {
-        let mut fill=crate::effects::wrap(rate,self.format(rate).1 as usize,eq,fill);
+        let mut fill=crate::effects::wrap(rate,self.format(rate).1 as usize,eq,source_finished,fill);
         match self {
             #[cfg(any(test, feature = "lab"))]
             Self::Silent => {
@@ -889,7 +890,7 @@ impl Player {
         let mut splice = Splice::new(out_channels as usize, out_rate);
         let mut next = 0;
         eq.effects.reset(Some(true));
-        let stream = output.play(out_rate, title, lost.clone(), eq.clone(), move |output: &mut [f32]| {
+        let stream = output.play(out_rate, title, lost.clone(), eq.clone(), fin.clone(), move |output: &mut [f32]| {
             fx.begin_buffer();
             let frames = output.len() / out_channels as usize;
             let out_ch = out_channels as usize;
@@ -916,7 +917,7 @@ impl Player {
                     fade = (fade - fade_step).max(target);
                 }
                 if frame >= total_out_frames {
-                    fin.store(true, Ordering::Relaxed);
+                    fin.store(true, Ordering::Release);
                 }
                 if frame >= total_out_frames || !playing_now && fade <= 0.0001 {
                     played = i;
@@ -1041,7 +1042,7 @@ impl Player {
             handovers: AtomicU64::new(0),
             mixing: AtomicBool::new(false),
             playing: AtomicBool::new(playing),
-            finished: AtomicBool::new(false),
+            finished: Arc::new(AtomicBool::new(false)),
             volume: AtomicU32::new(initial_volume.clamp(0., 1.5).to_bits()),
             gain: AtomicU32::new(0.0f32.to_bits()),
             eq,
@@ -1057,7 +1058,7 @@ impl Player {
         let mut edits = 0;
         let lost = Arc::new(AtomicBool::new(false));
         shared.eq.effects.reset(Some(playing));
-        let stream = output.play(out_rate, title, lost.clone(), shared.eq.clone(), move |output: &mut [f32]| {
+        let stream = output.play(out_rate, title, lost.clone(), shared.eq.clone(), shared.finished.clone(), move |output: &mut [f32]| {
             fx.begin_buffer();
             let frames = output.len() / out_ch;
             let playing_now = sh.playing.load(Ordering::Relaxed);
@@ -1090,7 +1091,7 @@ impl Player {
             sh.mixing.store(mix.is_mixing(), Ordering::Release);
             sh.handovers.store(mix.handovers, Ordering::Release);
             if playing_now && mix.is_over() {
-                sh.finished.store(true, Ordering::Relaxed);
+                sh.finished.store(true, Ordering::Release);
             }
             drop(mix);
             for frame in output[..count].chunks_exact_mut(out_ch) {
@@ -1359,8 +1360,8 @@ impl Player {
 
     pub fn is_finished(&self) -> bool {
         match &self.inner {
-            PlayerInner::Full(f) => f.finished.load(Ordering::Relaxed),
-            PlayerInner::Stream(s) => s.shared.finished.load(Ordering::Relaxed),
+            PlayerInner::Full(f) => f.finished.load(Ordering::Acquire)&&f.eq.effects.completed.load(Ordering::Acquire),
+            PlayerInner::Stream(s) => s.shared.finished.load(Ordering::Acquire)&&s.shared.eq.effects.completed.load(Ordering::Acquire),
         }
     }
 

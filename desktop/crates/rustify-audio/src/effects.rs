@@ -39,6 +39,7 @@ pub struct EffectsControl {
     params: Mutex<PlaybackEffects>,
     revision: AtomicU64,
     playing: AtomicBool,
+    pub(crate) completed: AtomicBool,
 }
 impl Default for EffectsControl {
     fn default() -> Self {
@@ -46,6 +47,7 @@ impl Default for EffectsControl {
             params: Mutex::new(Default::default()),
             revision: AtomicU64::new(0),
             playing: AtomicBool::new(true),
+            completed: AtomicBool::new(true),
         }
     }
 }
@@ -64,6 +66,7 @@ pub(crate) fn wrap(
     rate: u32,
     channels: usize,
     control: Arc<crate::eq::EqShared>,
+    source_finished: Arc<AtomicBool>,
     mut input: impl FnMut(&mut [f32]) + Send + 'static,
 ) -> impl FnMut(&mut [f32]) + Send + 'static {
     let mut engine = soundtouch::SoundTouch::new();
@@ -76,6 +79,7 @@ pub(crate) fn wrap(
     let mut revision = 0;
     let mut params = PlaybackEffects::default();
     let mut wet = 0f32;
+    let mut flushed = false;
     // Reserve engine buffers off the device callback.
     for _ in 0..32 {
         engine.put_samples(&scratch, 512);
@@ -85,6 +89,7 @@ pub(crate) fn wrap(
         let version = control.effects.revision.load(Ordering::Acquire);
         if version != revision {
             engine.clear();
+            flushed = false;
             for d in &mut delays {
                 d.fill(0.);
             }
@@ -100,6 +105,10 @@ pub(crate) fn wrap(
         }
         let transform = (params.speed - 1.).abs() > 0.001 || (params.pitch - 1.).abs() > 0.001;
         if transform {
+            control.effects.completed.store(false, Ordering::Release);
+            if !source_finished.load(Ordering::Acquire) {
+                flushed = false;
+            }
             engine
                 .set_tempo(params.speed as f64)
                 .set_pitch(params.pitch as f64);
@@ -110,15 +119,27 @@ pub(crate) fn wrap(
                 let got = engine.receive_samples(&mut output[done..], frames) * channels;
                 done += got;
                 if done < output.len() {
-                    input(&mut scratch);
-                    engine.put_samples(&scratch, 512);
+                    if source_finished.load(Ordering::Acquire) {
+                        if flushed {
+                            break;
+                        }
+                        engine.flush();
+                        flushed = true;
+                    } else {
+                        input(&mut scratch);
+                        engine.put_samples(&scratch, 512);
+                    }
                     attempts += 1;
                 }
             }
             output[done..].fill(0.);
+            if flushed && engine.num_samples() == 0 {
+                control.effects.completed.store(true, Ordering::Release);
+            }
         } else {
             engine.clear();
             input(output);
+            control.effects.completed.store(true, Ordering::Release);
         }
         if params.reverb == 0. && wet == 0. {
             return;
@@ -163,7 +184,9 @@ mod tests {
             }
         );
         let eq = Arc::new(crate::eq::EqShared::new());
-        let mut process = wrap(48000, 2, eq, |out| out.fill(0.25));
+        let mut process = wrap(48000, 2, eq, Arc::new(AtomicBool::new(false)), |out| {
+            out.fill(0.25)
+        });
         let mut out = [0.; 128];
         process(&mut out);
         assert!(out.iter().all(|x| *x == 0.25));
@@ -179,13 +202,19 @@ mod tests {
         let consumed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let count = consumed.clone();
         let mut frame = 0.;
-        let mut process = wrap(48000, 1, eq.clone(), move |out| {
-            count.fetch_add(out.len(), Ordering::Relaxed);
-            for x in out {
-                *x = (frame * std::f32::consts::TAU * 440. / 48000.).sin() * 0.2;
-                frame += 1.;
-            }
-        });
+        let mut process = wrap(
+            48000,
+            1,
+            eq.clone(),
+            Arc::new(AtomicBool::new(false)),
+            move |out| {
+                count.fetch_add(out.len(), Ordering::Relaxed);
+                for x in out {
+                    *x = (frame * std::f32::consts::TAU * 440. / 48000.).sin() * 0.2;
+                    frame += 1.;
+                }
+            },
+        );
         let mut signal = vec![];
         for _ in 0..100 {
             let mut chunk = [0.; 512];
@@ -202,5 +231,37 @@ mod tests {
         let mut out = [0.; 512];
         process(&mut out);
         assert!(out.iter().all(|x| x.is_finite()));
+    }
+    #[test]
+    fn end_of_track_drains_the_effect_before_advancing() {
+        let eq = Arc::new(crate::eq::EqShared::new());
+        eq.effects.set(PlaybackEffects {
+            speed: 0.85,
+            pitch: 1.,
+            reverb: 0.,
+        });
+        let finished = Arc::new(AtomicBool::new(false));
+        let end = finished.clone();
+        let mut count = 0;
+        let mut process = wrap(48000, 1, eq.clone(), finished.clone(), move |out| {
+            for x in out {
+                *x = if count < 5000 { 0.15 } else { 0. };
+                count += 1;
+            }
+            if count >= 5000 {
+                end.store(true, Ordering::Release);
+            }
+        });
+        let mut samples = Vec::new();
+        for _ in 0..100 {
+            let mut output = [0.; 512];
+            process(&mut output);
+            samples.extend(output);
+            if finished.load(Ordering::Acquire) && eq.effects.completed.load(Ordering::Acquire) {
+                break;
+            }
+        }
+        assert!(eq.effects.completed.load(Ordering::Acquire));
+        assert!(samples.iter().rposition(|x| x.abs() > 0.01).unwrap() > 5000);
     }
 }

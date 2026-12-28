@@ -20,7 +20,7 @@ Não foi executada uma atualização sobre um perfil real. A reinstalação e o 
 
 ## Fundos
 
-A seleção oferece Estático, Espectro ao vivo, Onda, Aurora e Prisma. As demais opções antigas migram para Espectro ao vivo. O espectro vem do tap de áudio local já existente, com graves, médios, agudos, suavização e detecção de subida de energia nos graves. Ele controla intensidade, deslocamento e largura dos elementos. O silêncio deixa de fazer avançar o movimento. Pausa congela a cena. Reprodução via WebView ou remota usa fundo estático e a limitação aparece nas configurações. Reduzir movimento e economia de energia continuam respeitados.
+A seleção oferece Estático, Espectro ao vivo, Onda, Aurora e Prisma. As demais opções antigas migram para Espectro ao vivo. O espectro vem do tap de áudio local já existente, com graves, médios, agudos, suavização e detecção de subida de energia nos graves. Ele controla intensidade, deslocamento e largura dos elementos. O silêncio deixa de fazer avançar o movimento. Pausa usa o fundo estático. Reprodução via WebView ou remota usa fundo estático e a limitação aparece nas configurações. Reduzir movimento e economia de energia continuam respeitados.
 
 As miniaturas das configurações são prévias ilustrativas e não capturam áudio. Testes de geometria limitam a quantidade de elementos. Não houve inspeção visual dos dois temas nesta revisão nem medição real de CPU/GPU.
 
@@ -30,7 +30,7 @@ A referência Android confirmou Original (1/1/0), Slowed + Reverb (0,85/0,92/0,5
 
 Os controles ficam nas configurações e usam os componentes visuais existentes. É possível salvar e excluir até 32 presets pessoais. Velocidade e pitch variam entre 0,5 e 2. A rede de áudio é aplicada à saída local compartilhada por Spotify e YouTube. Vídeos WebView e dispositivos remotos mantêm seu som original e essa limitação está descrita no produto.
 
-Pausar, retomar e buscar posição limpam a saída pendente do processador. O efeito introduz latência de processamento. O progresso de origem pode antecipar o som por esse pequeno buffer. Os testes usam senoides sintéticas para verificar pitch e consumo acelerado da origem, além da transparência em Original. Ainda faltam audição prática, transições entre faixas, final de faixa, desempenho do callback em hardware mais lento e avaliação subjetiva da qualidade. A biblioteca SoundTouch pode reservar memória internamente durante o processamento. Não se afirma ausência de alocações no callback.
+Pausar, retomar e buscar posição limpam a saída pendente do processador. No fim da faixa, o pipeline esvazia o SoundTouch antes de permitir o avanço da fila. Um teste sintético cobre essa drenagem. O efeito introduz latência de processamento. O progresso de origem pode antecipar o som por esse pequeno buffer. Os testes usam senoides sintéticas para verificar pitch e consumo acelerado da origem, além da transparência em Original. Ainda faltam audição prática, transições entre faixas, final de faixa, desempenho do callback em hardware mais lento e avaliação subjetiva da qualidade. A biblioteca SoundTouch pode reservar memória internamente durante o processamento. Não se afirma ausência de alocações no callback.
 
 As licenças e instruções para reconstrução com os fontes SoundTouch estão em desktop/licenses/. Não foram obtidas ou reproduzidas músicas durante esta revisão.
 
@@ -46,6 +46,6 @@ A assinatura real, sua validação pelo Windows e reputação SmartScreen perman
 
 As evidências locais ficam em /workspace/scratch/lume-pc-review/. Os testes usam PKG_CONFIG_PATH=/workspace/scratch/lume-native/lib/pkgconfig, BINDGEN_EXTRA_CLANG_ARGS=-I/usr/lib/gcc/x86_64-linux-gnu/14/include e os perfis de teste sem símbolos de depuração. Executados cargo check --workspace --locked e cargo test --workspace --locked na pasta desktop. Os resultados finais e a compilação Windows são registrados após a conclusão dos comandos.
 
-A verificação final local terminou com 480 testes aprovados, nenhuma falha e 24 ignorados. cargo check --workspace --locked passou. A formatação dos módulos novos effects.rs e installer_payload.rs e do módulo ambient.rs passou em rustfmt --check. Permanecem avisos anteriores do compilador e não foi aplicado cargo fmt a todo o repositório para evitar mudanças alheias à tarefa. git diff --check passou e git diff --name-only -- android não retornou arquivos.
+A verificação final local terminou com 481 testes aprovados, nenhuma falha e 24 ignorados. cargo check --workspace --locked passou. A formatação dos módulos novos effects.rs e installer_payload.rs e do módulo ambient.rs passou em rustfmt --check. Permanecem avisos anteriores do compilador e não foi aplicado cargo fmt a todo o repositório para evitar mudanças alheias à tarefa. git diff --check passou e git diff --name-only -- android não retornou arquivos.
 
 O primeiro build Windows encontrou incompatibilidade entre o Clang disponível no windows-latest e a versão dos headers MSVC instalada pelo runner. Os workflows Windows foram fixados em windows-2022 para usar Visual Studio 2022, sem desabilitar a validação de compatibilidade do compilador. O log da tentativa está em windows-failure.log.

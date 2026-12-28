@@ -56,7 +56,7 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item -Recurse "licenses" "dist/windows/licenses"
-          git -C .. archive --format=zip --output=desktop/dist/windows/Lume-source-TEST.zip HEAD desktop .github/workflows docs/lume
+          git -C .. archive --format=zip --output=desktop/dist/windows/Lume-source-TEST.zip HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:

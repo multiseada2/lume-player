@@ -1,4 +1,7 @@
 {
+ "YouTube requires sign-in for this item.": "YouTube requiere iniciar sesión.",
+ "YouTube declined playback. Try another track or open the video in YouTube.": "YouTube rechazó la reproducción. Prueba otra pista o abre el video en YouTube.",
+ "YouTube request limit reached. Try again later.": "Demasiadas solicitudes a YouTube. Inténtalo más tarde.",
  "YouTube session expired. Sign in again to access your account.": "La sesión de YouTube caducó. Vuelve a iniciar sesión.",
  "Crossfade for local files": "Fundido para archivos locales",
  "Could not export the local playlist.": "Lista local exportada.",

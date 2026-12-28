@@ -98,8 +98,8 @@ enum WindowPhase {
 
 const WINDOW_PHASE: &str = "lume-window-phase";
 const WINDOW_BACKGROUND: Color = Color::hex(0x100d18);
-const LOGO_OPEN: f64 = 0.36;
-const LOGO_CLOSE: f64 = 0.22;
+const LOGO_OPEN: f64 = 1.20;
+const LOGO_CLOSE: f64 = 0.85;
 
 struct Rustify {
     #[cfg(windows)]
@@ -226,11 +226,17 @@ impl Rustify {
                     }
                     return !opening;
                 }
-                let settling = 1. - (1. - progress).powi(3);
+                // Hold the assembled logo briefly on both transitions.
+                let motion = if opening {
+                    (progress / 0.36).min(1.)
+                } else {
+                    ((progress - 0.35) / 0.65).max(0.)
+                };
+                let settling = motion * motion * (3. - 2. * motion);
                 let scale = if opening { 0.9 + 0.1 * settling } else { 1. - 0.1 * settling };
-                let dissolve = ((progress - 0.46) / 0.54).clamp(0., 1.);
+                let dissolve = ((progress - 0.66) / 0.34).clamp(0., 1.);
                 let veil = if opening { 1. - dissolve * dissolve * (3. - 2. * dissolve) } else { 1. };
-                let opacity = if opening { settling * veil.powi(3) } else { 1. - settling };
+                let opacity = if opening { settling * veil } else { 1. - settling };
                 let area = ctx.screen;
                 let layer = ctx.layer(Id::new("lume-logo-transition"), Order::Tooltip);
                 let mut painter = ctx.painter(layer, area);

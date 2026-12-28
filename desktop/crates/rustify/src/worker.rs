@@ -203,7 +203,7 @@ impl Jobs {
             let data = tokio::time::timeout(Duration::from_secs(40), j.fetch_for(&r, is_ytm))
                 .await
                 .map_err(|_| tr("Request timed out. Try again."))
-                .and_then(|x| x.map(Arc::new).map_err(|e| friendly(&e.to_string())));
+                .and_then(|x| x.map(Arc::new).map_err(|e| if is_ytm { youtube_error(&e.to_string()) } else { friendly(&e.to_string()) }));
             j.send(Event::Page(r, id, data));
         });
     }

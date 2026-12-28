@@ -1047,6 +1047,20 @@ pub enum SleepTimer {
     },
 }
 
+pub fn youtube_error(error: &str) -> &'static str {
+    if error.contains("LOGIN_REQUIRED") || error.contains("http status 401") {
+        tr("YouTube requires sign-in for this item.")
+    } else if error.contains("http status 403") || error.contains("UNPLAYABLE") {
+        tr("YouTube declined playback. Try another track or open the video in YouTube.")
+    } else if error.contains("http status 429") {
+        tr("YouTube request limit reached. Try again later.")
+    } else if error.contains("output") || error.contains("local file") {
+        friendly(error)
+    } else {
+        tr("Couldn’t load this item. Check your connection and try again.")
+    }
+}
+
 pub fn friendly(e: &str) -> &'static str {
     if e.starts_with("Transition preview") {
         tr("Transition preview unavailable")

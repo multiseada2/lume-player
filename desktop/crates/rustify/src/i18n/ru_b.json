@@ -1,4 +1,7 @@
 {
+ "YouTube requires sign-in for this item.": "YouTube требует входа.",
+ "YouTube declined playback. Try another track or open the video in YouTube.": "YouTube отклонил воспроизведение. Выберите другой трек или откройте видео на YouTube.",
+ "YouTube request limit reached. Try again later.": "Слишком много запросов к YouTube. Повторите позже.",
  "YouTube session expired. Sign in again to access your account.": "Сеанс YouTube истёк. Войдите снова.",
  "Crossfade for local files": "Плавный переход между локальными файлами",
  "Could not export the local playlist.": "Локальный плейлист экспортирован.",

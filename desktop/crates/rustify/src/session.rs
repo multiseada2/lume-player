@@ -2285,10 +2285,10 @@ impl Desk {
         self.resolve(ctx);
         if self.local.error_serial != self.v.error_serial {
             self.v.error_serial = self.local.error_serial;
-            ctx.toast(
-                Some(Icon::Warning),
-                friendly(self.local.error.as_deref().unwrap_or_default()),
-            );
+            let error = self.local.error.as_deref().unwrap_or_default();
+            let youtube = self.local.now_playing.as_ref()
+                .is_some_and(|track| rustify_core::ytm::is_ytm_uri(&track.uri));
+            ctx.toast(Some(Icon::Warning), if youtube { youtube_error(error) } else { friendly(error) });
         }
         if self.local.finished_serial != self.v.finished {
             self.v.finished = self.local.finished_serial;

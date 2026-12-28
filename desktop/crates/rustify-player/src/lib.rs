@@ -1846,7 +1846,10 @@ impl Engine {
                 Some(Err(e)) => {
                     // A license-restricted track must not halt auto-advance:
                     // skip it and try the following queue/autoplay entry.
-                    if license_restricted(&e) {
+                    let unavailable = rustify_core::ytm::is_ytm_uri(&track.uri)
+                        && matches!(&e, SpotifyError::Io(reason) if reason.to_string().contains("UNPLAYABLE")
+                            || reason.to_string().contains("LOGIN_REQUIRED"));
+                    if license_restricted(&e) || unavailable {
                         if let Some(next) = self.skip_broken(auto) {
                             track = next;
                             continue 'load;
@@ -2012,10 +2015,10 @@ impl Engine {
                 PlayerCommand::Next => {
                     if let Some(t) = self.queue.next_track(false) {
                         self.sync_queue_state();
+                        self.pending_auto = rustify_core::ytm::is_ytm_uri(&t.uri);
                         self.pending = Some(t);
                         self.pending_seek = None;
                         self.auto_skips = 0;
-                        self.pending_auto = false;
                         interrupted = true;
                     } else {
                         self.empty_next();
@@ -2247,10 +2250,10 @@ impl Engine {
             PlayerCommand::Next => {
                 if let Some(t) = self.queue.next_track(false) {
                     self.sync_queue_state();
+                    self.pending_auto = rustify_core::ytm::is_ytm_uri(&t.uri);
                     self.pending = Some(t);
                     self.pending_seek = None;
                     self.auto_skips = 0;
-                    self.pending_auto = false;
                     return true;
                 }
             }
@@ -2548,10 +2551,10 @@ impl Engine {
                     PlayerCommand::Next => {
                         if let Some(t) = self.queue.next_track(false) {
                             self.sync_queue_state();
+                            self.pending_auto = rustify_core::ytm::is_ytm_uri(&t.uri);
                             self.pending = Some(t);
                             self.pending_seek = None;
                             self.auto_skips = 0;
-                            self.pending_auto = false;
                             self.fade_player();
                             return;
                         } else if self.next_from_autoplay() {

@@ -405,7 +405,16 @@ fn send_activity(
 ) -> Result<Value, ()> {
     let msg = set_activity_json(pid, activity, asset, *nonce);
     *nonce = nonce.wrapping_add(1);
-    let data = serde_json::to_vec(&msg).map_err(|_| ())?;
+    send_request(pipe, &msg, activity, nonce)
+}
+
+fn send_request(
+    pipe: &mut imp::Pipe,
+    msg: &Value,
+    activity: Option<&DiscordActivity>,
+    nonce: &mut u64,
+) -> Result<Value, ()> {
+    let data = serde_json::to_vec(msg).map_err(|_| ())?;
     pipe.write_frame(1, &data).map_err(|_| ())?;
     // A successful pipe write does not mean Discord accepted the activity.
     for _ in 0..5 {
@@ -414,7 +423,19 @@ fn send_activity(
             3 => pipe.write_frame(4, &bytes)?,
             1 => {
                 let v: Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
-                if let Some(ok) = accepted(&v, &msg) {
+                if let Some(ok) = accepted(&v, msg) {
+                    if !ok && activity.is_some() && msg["args"]["activity"].get("assets").is_some() {
+                        // Older clients may reject external artwork or links.
+                        let mut minimal = msg.clone();
+                        minimal["nonce"] = json!(nonce.to_string());
+                        *nonce = nonce.wrapping_add(1);
+                        if let Some(fields) = minimal["args"]["activity"].as_object_mut() {
+                            fields.remove("assets");
+                            fields.remove("buttons");
+                            fields.remove("details_url");
+                        }
+                        return send_request(pipe, &minimal, activity, nonce);
+                    }
                     return if ok { Ok(v) } else { Err(()) };
                 }
             }
@@ -619,19 +640,15 @@ mod imp {
                 if ok == 0 || avail == 0 {
                     return;
                 }
-                let mut buf = [0u8; 2048];
-                let mut read = 0u32;
-                let ok = unsafe {
-                    ReadFile(
-                        self.handle,
-                        buf.as_mut_ptr(),
-                        buf.len() as u32,
-                        &mut read,
-                        ptr::null_mut(),
-                    )
-                };
-                if ok == 0 || read == 0 {
-                    return;
+                // Discord may ping while the same track plays for several minutes.
+                match self.read_frame(Duration::from_secs(2)) {
+                    Some((3, payload)) => {
+                        if self.write_frame(4, &payload).is_err() {
+                            return;
+                        }
+                    }
+                    Some((2, _)) | None => return,
+                    _ => {}
                 }
             }
         }

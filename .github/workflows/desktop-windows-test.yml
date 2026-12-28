@@ -25,6 +25,14 @@ jobs:
         with:
           workspaces: desktop -> target
           save-if: 'true'
+      - name: Report Discord configuration availability
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:LUME_DISCORD_CLIENT_ID)) {
+            Write-Warning "No Lume Discord application ID configured for this build; configure it in Lume Settings."
+          } else {
+            Write-Output "Discord application ID is supplied to the build."
+          }
       - name: Check Windows code
         run: cargo check --workspace --locked
       - name: Build portable test executable

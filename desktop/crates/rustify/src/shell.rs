@@ -932,11 +932,11 @@ impl Desk {
             Some(Page::Profile(p)) => p.avatar.clone(),
             _ => ImageSet::default(),
         };
-        if art.sources.is_empty() {
-            lume_logo(ui, a);
-        } else {
+        let loaded = !art.sources.is_empty() && self.art.picture(ui.ctx, &self.jobs, &art, a.width().max(a.height()), self.extra.artwork).is_some();
+        if loaded {
             self.cover(ui, a, &art, true, Icon::User);
-
+        } else {
+            lume_logo(ui, a);
         }
         let on = self.route == Route::Settings;
         ui.painter().stroke(a.expand(2.), Corner::Capsule, 1.5, Color::white(h * 0.8).lerp(accent_color(), on as u8 as f32));

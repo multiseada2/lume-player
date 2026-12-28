@@ -915,6 +915,7 @@ pub struct View {
     /// Kind of results the search page is narrowed to.
     pub search_kind: &'static str,
     pub search_filter: usize,
+    pub youtube_web_playback: Option<(crate::youtube_video::WebPlayback,f64)>,
     pub youtube_video_query: String,
     pub youtube_video_editing: bool,
     #[cfg(windows)]

@@ -48,7 +48,6 @@ mod tray;
 mod ui_kit;
 mod updater;
 mod worker;
-#[cfg(any(windows, test))]
 mod youtube_video;
 
 use i18n::{format_count, format_duration_long, label, subtitle, tf, tr};
@@ -770,6 +769,18 @@ impl App for Rustify {
             if let Some(window) = self.window.as_deref() {
                 let slot = youtube_video::embed::Player::take_slot(ctx);
                 self.youtube_video.update(window, slot, ctx.pixels_per_point);
+                let command=ctx.get::<youtube_video::VideoCommand>(Id::new("youtube-video-command"));
+                ctx.set(Id::new("youtube-video-command"),youtube_video::VideoCommand::None);
+                self.youtube_video.command(command);
+                if let Some(cookie)=self.youtube_video.session_cookie(ctx.time) { d.sync_youtube_web_session(cookie,ctx); }
+                if let Some(playback)=self.youtube_video.playback(ctx.time) {
+                    if playback.is_none() {
+                        if let Some(presence)=&d.presence { presence.clear(); }
+                        d.v.last_presence=None;
+                    }
+                    d.v.youtube_web_playback=playback.map(|sample|(sample,ctx.time));
+                    d.sync_discord();
+                }
             }
             d.windows(self.window.as_deref());
             d.copy_debug_info(ctx, self.window.as_deref(), info);

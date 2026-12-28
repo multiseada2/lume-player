@@ -262,6 +262,7 @@ impl Desk {
         self.v.next_transition = Some(Transition::Reveal);
         self.switch(target);
         self.ensure(&Route::library());
+        self.ensure(&Route::Profile);
         if !cfg!(test) {
             if let Ok(bytes) = serde_json::to_vec(&self.extra) {
                 let _ = user_data::write_settings(&extras_path(), &bytes);
@@ -657,6 +658,22 @@ impl Desk {
             };
         }
         user_data::save_preferences(p);
+    }
+    pub fn sync_youtube_web_session(&mut self, cookie: Option<String>, ctx: &mut Context) {
+        match self.jobs.ytm.session.update(cookie) {
+            Ok(true) => {
+                if let Some(p)=&self.presence { p.clear(); }
+                self.v.last_presence=None;
+                if let Some(pages)=self.service_pages.get_mut(&MusicService::YouTubeMusic) { pages.clear(); }
+                if self.is_ytm() {
+                    self.pages.clear(); self.loading.clear(); self.errors.clear();
+                    self.reload(Route::Profile); self.reload(Route::library());
+                }
+                ctx.request_repaint();
+            }
+            Ok(false)=>{},
+            Err(_)=>ctx.toast(Some(Icon::Warning),tr("Couldn’t update the YouTube account. Try again.")),
+        }
     }
     pub fn shutdown(&mut self, ctx: &mut Context) {
         // Signing out stops playback but keeps the listening position for the
@@ -1495,7 +1512,13 @@ impl Desk {
             return;
         }
         let Some(p) = &self.presence else { return };
-        let a = if self.is_ytm() { &self.local } else { &self.audio };
+        let web_audio = self.v.youtube_web_playback.as_ref().filter(|_|self.is_ytm()).map(|(sample,_)| {
+            let mut state=self.local.as_ref().clone();
+            state.now_playing=Some(sample.track()); state.position_ms=sample.position_ms;
+            state.duration_ms=sample.duration_ms; state.playing=sample.playing; state.paused=sample.paused;
+            Arc::new(state)
+        });
+        let a = web_audio.as_ref().unwrap_or(if self.is_ytm() { &self.local } else { &self.audio });
         if self.v.discord_suppressed_track.as_deref() != a.now_playing.as_ref().map(|t| t.uri.as_str()) { self.v.discord_suppressed_track = None; }
         let track = a.now_playing.as_ref().filter(|track| {
             self.v.discord_suppressed_track.as_deref() != Some(track.uri.as_str())
@@ -1796,6 +1819,11 @@ impl Desk {
         }
     }
     pub fn tick(&mut self, ctx: &mut Context) {
+        if self.v.youtube_web_playback.as_ref().is_some_and(|(_,sampled)|ctx.time-*sampled>10.) {
+            self.v.youtube_web_playback=None;
+            if let Some(presence)=&self.presence { presence.clear(); }
+            self.v.last_presence=None;
+        }
         #[cfg(windows)]
         setup::handoff(ctx, &mut self.setup_child);
         if self.v.loading_since.is_none() && self.loading.contains_key(&self.route) {
@@ -1908,7 +1936,7 @@ impl Desk {
                     ctx.request_repaint();
                 }
                 Event::Page(r, id, youtube, generation, result) => {
-                    if !accept_page_reply(self.loading.get(&r).copied(), id, self.is_ytm(), youtube, 0, generation) {
+                    if !accept_page_reply(self.loading.get(&r).copied(), id, self.is_ytm(), youtube, self.jobs.ytm.session.generation(), generation) {
                         continue;
                     }
                     self.loading.remove(&r);

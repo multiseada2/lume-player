@@ -819,5 +819,6 @@
  "Discord connection ready.": "Conexión con Discord lista.",
  "Discord unavailable or application ID rejected.": "Discord no disponible o ID de aplicación rechazado.",
  "Discord rejected the activity. Check the Lume application ID.": "Discord rechazó la actividad. Comprueba el ID de la aplicación Lume.",
- "Private listening": "Escucha privada"
+ "Private listening": "Escucha privada",
+ "Play/Pause": "Reproducir/pausar"
 }

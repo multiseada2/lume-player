@@ -69,7 +69,7 @@ cargo build --release -p rustify
 
 Na versão Windows, **YouTube → Lume Player** reúne Home, pesquisa, inscrições e vídeos do site oficial. **Entrar com Google** abre a página Google nesse perfil web do Lume. **Minhas playlists** abre a biblioteca do YouTube Music no mesmo perfil; **Sair** abre a saída Google. Não há importação de JSON ou cadastro de cliente Google pelo ouvinte.
 
-O perfil WebView2 fica no diretório de dados `youtube-webview`, separado do navegador pessoal. O player reutiliza a janela ao navegar e a oculta ao sair da aba. A biblioteca autenticada permanece no site oficial; favoritos e playlists locais do Lume continuam separados. Não há transferência de sessão para o backend nativo nesta candidata.
+O perfil WebView2 fica no diretório de dados `youtube-webview`, separado do navegador pessoal. O player reutiliza a janela ao navegar e a oculta ao sair da aba. A biblioteca autenticada também pode ser aberta no site oficial; favoritos e playlists locais do Lume continuam separados. A sessão criada no WebView do Lume é compartilhada com o backend do catálogo para carregar playlists e perfil na biblioteca nativa. Essa integração ainda precisa de validação real no Windows.
 
 O Google pode recusar login incorporado. A entrada real, reinício e logout precisam ser validados em Windows antes da distribuição; não há contorno de bloqueio do provedor. Anúncios e disponibilidade seguem o serviço e a conta.
 

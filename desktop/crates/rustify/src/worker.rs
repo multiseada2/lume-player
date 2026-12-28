@@ -165,7 +165,7 @@ impl Jobs {
     pub fn load(&self, r: Route, id: u64) {
         let j = self.clone();
         let is_ytm = self.is_ytm();
-        let generation = 0;
+        let generation = self.ytm.session.generation();
         if r == Route::Profile && !is_ytm {
             let profile = self.clone();
             tokio::spawn(async move {
@@ -271,7 +271,7 @@ impl Jobs {
             Route::Search(q) => {
                 Page::Search(load_search(&pf, q).await?)
             }
-            Route::Library(_) if is_ytm => Page::Library(LibraryV3::default()),
+            Route::Library(_) if is_ytm => Page::Library(ytm::catalog::load_account_library(&self.ytm).await?),
             Route::Library(f) => Page::Library(if f.is_empty() {
                 load_library_v3(&pf, user).await?
             } else {
@@ -347,7 +347,7 @@ impl Jobs {
             Route::Recents(_) if is_ytm => Page::Recent(RecentsPage::default()),
             Route::Recents(n) => Page::Recent(load_recents(&pf, *n, 50).await?),
             Route::Profile | Route::Settings if is_ytm => {
-                profile_page(actions::UserProfile { display_name: "YouTube Music".into(), ..Default::default() }, "youtube")
+                profile_page(ytm::catalog::load_account_profile(&self.ytm).await?, "youtube")
             }
             Route::Profile | Route::Settings => profile_page(actions::load_profile(api).await?, "spotify"),
             Route::Files => Page::Files(

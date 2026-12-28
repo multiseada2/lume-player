@@ -1375,7 +1375,13 @@ impl Desk {
                 ("youtube-web-logout", tr("Sign out"), "https://accounts.google.com/Logout?continue=https%3A%2F%2Fwww.youtube.com%2F")
             ] {
                 let area = row(ui, 44.);
-                if pill(ui, key, area, label, None, false) { self.watch_youtube(ui.ctx, url.into()); }
+                if pill(ui, key, area, label, None, false) {
+                    if key=="youtube-web-logout" {
+                        self.sync_youtube_web_session(None,ui.ctx);
+                        ui.ctx.set(Id::new("youtube-video-command"),crate::youtube_video::VideoCommand::ResetSession);
+                    }
+                    self.watch_youtube(ui.ctx, url.into());
+                }
             }
             let area = row(ui, 44.);
             let history_label = if self.extra.youtube_history_disabled {

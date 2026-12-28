@@ -32,6 +32,7 @@ pub struct YtmClient {
     http: reqwest::Client,
     file: PathBuf,
     web: Arc<Mutex<Option<WebState>>>,
+    pub session: super::session::WebSession,
 }
 
 pub struct YtmStream {
@@ -136,6 +137,7 @@ impl YtmClient {
             .ok()
             .and_then(|b| serde_json::from_slice::<WebState>(&b).ok());
         Self {
+            session: super::session::WebSession::load(),
             http: build_http(),
             file,
             web: Arc::new(Mutex::new(cached)),
@@ -309,6 +311,10 @@ impl YtmClient {
             .timeout(Duration::from_secs(15));
         if !web.visitor_data.is_empty() {
             req = req.header("X-Goog-Visitor-Id", &web.visitor_data);
+        }
+        if let Some((cookie, authorization)) = self.session.headers(unix_secs()) {
+            req = req.header("Cookie", cookie).header("Authorization", authorization)
+                .header("X-Goog-AuthUser", "0").header("X-Youtube-Bootstrap-Logged-In", "true");
         }
         let resp = req.json(&payload).send().await?;
         let status = resp.status();

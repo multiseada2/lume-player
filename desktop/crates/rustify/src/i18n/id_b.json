@@ -826,5 +826,6 @@
  "Discord connection ready.": "Koneksi Discord siap.",
  "Discord unavailable or application ID rejected.": "Discord tidak tersedia atau ID aplikasi ditolak.",
  "Discord rejected the activity. Check the Lume application ID.": "Discord menolak aktivitas. Periksa ID aplikasi Lume.",
- "Private listening": "Mendengarkan secara privat"
+ "Private listening": "Mendengarkan secara privat",
+ "Play/Pause": "Putar/jeda"
 }

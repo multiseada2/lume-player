@@ -1011,6 +1011,17 @@ impl Desk {
                 self.watch_youtube(ui.ctx, (*url).into());
             }
         }
+        let controls=row(ui,38.);
+        for (index,(label,command)) in [("−10 s",crate::youtube_video::VideoCommand::Back),
+            (tr("Play/Pause"),crate::youtube_video::VideoCommand::Toggle),
+            ("+10 s",crate::youtube_video::VideoCommand::Forward),
+            ("−0.25×",crate::youtube_video::VideoCommand::Slower),
+            ("+0.25×",crate::youtube_video::VideoCommand::Faster)].iter().enumerate() {
+            let width=(controls.width()/5.).min(140.);
+            if pill(ui,("lume-video-control",index),sub(controls,index as f32*width,0.,width-4.,32.),label,None,false) {
+                ui.ctx.set(Id::new("youtube-video-command"),*command);
+            }
+        }
         #[cfg(windows)] {
             let target = self.v.youtube_video_id.clone().unwrap_or_else(|| "https://www.youtube.com/".into());
             let height = (ui.clip.bottom() - ui.cursor.y - ui.spacing - 2.).max(0.);

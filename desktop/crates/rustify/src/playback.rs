@@ -788,6 +788,9 @@ impl Desk {
         }
     }
     pub fn watch_youtube(&mut self, ctx: &mut Context, url: String) {
+        if let Some(presence)=&self.presence { presence.clear(); }
+        self.v.last_presence=None;
+        self.v.youtube_web_playback=None;
         if self.audio.is_playing() {
             self.toggle();
         }

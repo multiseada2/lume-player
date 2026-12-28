@@ -742,6 +742,12 @@ mod imp {
         }
     }
 
+    #[cfg(test)]
+    pub fn test_pair() -> (Pipe,Pipe) {
+        let (a,b)=UnixStream::pair().unwrap();
+        (Pipe{stream:a},Pipe{stream:b})
+    }
+
     fn socket_paths(index: usize) -> Vec<PathBuf> {
         let name = format!("discord-ipc-{index}");
         let mut dirs: Vec<PathBuf> = Vec::new();
@@ -851,6 +857,30 @@ mod tests {
         attempts=0;
         assert!(try_candidates(set_activity_json(1,Some(&activity),None,0),None,&mut 0, |_|{ attempts+=1; Err(()) }).is_err());
         assert_eq!(attempts,1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ipc_confirms_activity_and_responds_to_ping_during_fallback() {
+        let (mut client,mut server)=imp::test_pair();
+        let peer=std::thread::spawn(move||{
+            for stage in 0..3 {
+                let (op,data)=server.read_frame(Duration::from_secs(2)).unwrap();
+                assert_eq!(op,1);
+                let request:Value=serde_json::from_slice(&data).unwrap();
+                assert_eq!(request["cmd"],"SET_ACTIVITY");
+                assert_eq!(request["args"]["activity"]["details"],"YouTube Music · Synthetic video");
+                assert!(request["args"]["activity"]["assets"]["large_image"].is_string());
+                server.write_frame(3,b"synthetic-ping").unwrap();
+                assert_eq!(server.read_frame(Duration::from_secs(2)).unwrap(),(4,b"synthetic-ping".to_vec()));
+                let mut response=json!({"cmd":"SET_ACTIVITY","nonce":request["nonce"]});
+                if stage<2 {response["evt"]=json!("ERROR");}
+                server.write_frame(1,&serde_json::to_vec(&response).unwrap()).unwrap();
+            }
+        });
+        let activity=DiscordActivity::for_track(&Track{uri:"ytm:track:a1_b2-c3d4e".into(),title:"Synthetic video".into(),..Default::default()},2000,90000);
+        assert!(send_activity(&mut client,42,Some(&activity),None,&mut 1).is_ok());
+        peer.join().unwrap();
     }
 
     #[test]

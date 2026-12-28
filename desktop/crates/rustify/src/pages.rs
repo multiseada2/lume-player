@@ -190,7 +190,14 @@ fn youtube_destination(input: &str) -> reqwest::Url {
 
 #[test]
 fn youtube_videos_open_only_supported_links_or_encoded_search() {
+    use crate::youtube_video::video_id;
     let short = "https://youtu.be/abcdefghijk?t=45";
+    for link in [short, "https://www.youtube.com/watch?v=abcdefghijk", "https://www.youtube.com/shorts/abcdefghijk"] {
+        assert_eq!(video_id(&youtube_destination(link)).as_deref(), Some("abcdefghijk"));
+    }
+    for link in ["https://www.youtube.com/watch?v=bad", "https://other.test/watch?v=abcdefghijk", "https://www.youtube.com/playlist?list=abc"] {
+        assert!(video_id(&youtube_destination(link)).is_none());
+    }
     assert_eq!(youtube_destination(short).as_str(), short);
     let redirected = youtube_destination("https://www.youtube.com/redirect?q=https://example.com");
     assert_eq!(redirected.path(), "/results");
@@ -995,6 +1002,31 @@ impl Desk {
             self.watch_youtube(ui.ctx, destination.into());
         }
         self.v.youtube_video_editing = result.focused;
+        #[cfg(windows)]
+        if let Some(id) = self.v.youtube_video_id.clone() {
+            let actions = row(ui, 42.);
+            if pill(ui, "youtube-video-external", sub(actions, 108., 0., 156., 34.), tr("Open YouTube"), None, false) {
+                self.v.youtube_video_id = None;
+                ui.ctx.host_commands.push(HostCommand::OpenUrl(format!("https://www.youtube.com/watch?v={id}")));
+                return;
+            }
+            if pill(ui, "youtube-video-close", sub(actions, 0., 0., 100., 34.), tr("Close"), None, false) {
+                self.v.youtube_video_id = None;
+            } else {
+                let height = (ui.available_width() * 9. / 16.)
+                    .min(ui.clip.bottom() - ui.cursor.y - ui.spacing - 2.)
+                    .max(0.);
+                let bounds = row(ui, height);
+                if bounds.width() >= 200. && bounds.height() >= 200.
+                    && bounds.top() >= ui.clip.top() && bounds.bottom() <= ui.clip.bottom() + 1.
+                    && self.v.menu.is_none()
+                {
+                    ui.ctx.set(Id::new(crate::youtube_video::embed::SLOT), Some((id, bounds)));
+                }
+            }
+            return;
+        }
+
         let a = row(ui, 42.);
         if pill(ui, "youtube-subscriptions", sub(a, 0., 0., 156., 34.), tr("Subscriptions"), None, false) {
             ui.ctx.host_commands.push(HostCommand::OpenUrl("https://www.youtube.com/feed/subscriptions".into()));

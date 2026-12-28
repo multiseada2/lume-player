@@ -791,6 +791,13 @@ impl Desk {
         if self.audio.is_playing() {
             self.toggle();
         }
+        #[cfg(windows)]
+        if let Some(id) = reqwest::Url::parse(&url).ok().as_ref().and_then(crate::youtube_video::video_id) {
+            self.v.youtube_video_id = Some(id);
+            self.go(Route::YouTubeVideos);
+            ctx.request_repaint();
+            return;
+        }
         ctx.host_commands.push(HostCommand::OpenUrl(url));
     }
     /// Where the music comes from, as a line of its own.

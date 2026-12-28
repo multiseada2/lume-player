@@ -47,6 +47,8 @@ mod tray;
 mod ui_kit;
 mod updater;
 mod worker;
+#[cfg(any(windows, test))]
+mod youtube_video;
 
 use i18n::{format_count, format_duration_long, label, subtitle, tf, tr};
 use model::*;
@@ -103,6 +105,8 @@ struct Rustify {
     #[cfg(windows)]
     start_minimized: bool,
     window: Option<Arc<Window>>,
+    #[cfg(windows)]
+    youtube_video: youtube_video::embed::Player,
     auth: Auth,
     /// Whether the last connect attempt started the browser device flow.
     auth_device: bool,
@@ -612,6 +616,10 @@ impl App for Rustify {
         self.measure_display();
     }
     fn window_dropped(&mut self) {
+        #[cfg(windows)]
+        {
+            self.youtube_video = Default::default();
+        }
         self.window = None;
         self.css.clear_window();
         self.mini = mini::MiniWindow::default();
@@ -693,6 +701,10 @@ impl App for Rustify {
         }
         let phase = ctx.get::<WindowPhase>(Id::new(WINDOW_PHASE));
         if matches!(phase, WindowPhase::Confirm | WindowPhase::Closing(_)) && self.window_transition(ctx) {
+            #[cfg(windows)]
+            {
+                self.youtube_video = Default::default();
+            }
             if let Some(desk) = &mut self.desk {
                 desk.tick(ctx);
             }
@@ -746,6 +758,11 @@ impl App for Rustify {
                         }
                     }
                 }
+            }
+            #[cfg(windows)]
+            if let Some(window) = self.window.as_deref() {
+                let slot = youtube_video::embed::Player::take_slot(ctx);
+                self.youtube_video.update(window, slot, ctx.pixels_per_point);
             }
             d.windows(self.window.as_deref());
             d.copy_debug_info(ctx, self.window.as_deref(), info);
@@ -873,6 +890,8 @@ fn run_app() -> Result<(), String> {
         #[cfg(windows)]
         start_minimized: startup == autostart::Mode::Minimized,
         window: None,
+        #[cfg(windows)]
+        youtube_video: Default::default(),
         auth: Auth::Start(tr("Sign in to listen on this device.")),
         auth_device: false,
         rx: mpsc::channel().1,

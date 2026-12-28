@@ -879,6 +879,8 @@ pub struct View {
     pub search_filter: usize,
     pub youtube_video_query: String,
     pub youtube_video_editing: bool,
+    #[cfg(windows)]
+    pub youtube_video_id: Option<String>,
     pub collection_query: String,
     /// When the current UI language was picked, for the fade/slide swap.
     pub lang_at: f64,

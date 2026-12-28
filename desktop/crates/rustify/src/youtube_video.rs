@@ -79,7 +79,7 @@ pub mod embed {
                 let context = self.context.get_or_insert_with(|| wry::WebContext::new(Some(rustify_core::user_data::data_dir().join("youtube-webview"))));
                 self.view = WebViewBuilder::new_with_web_context(context)
                     .with_url(&target)
-                    .with_navigation_handler(|url| allowed_navigation(url))
+                    .with_navigation_handler(|url| allowed_navigation(&url))
                     .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
                     .with_bounds(bounds)
                     .build_as_child(window)

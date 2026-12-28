@@ -15,3 +15,12 @@ A área de vídeo mantém a marca Lume e recebeu controles de reproduzir/pausar,
 Os testes usam apenas dados sintéticos: cookies sem credenciais reais, formatos de autorização, rejeição de caracteres de cabeçalho, tamanho máximo e parsing/deduplicação de playlists. As respostas tardias continuam cobertas pelos testes existentes de geração e identidade. Logs locais em `/workspace/scratch/lume6/`.
 
 Login real Google, playlists particulares, conta sem canal, troca de marca/canal, renovação e logout precisam de validação autorizada no Windows. O Google pode recusar login incorporado. Não há alegação de equivalência completa com Android ou Aeri antes desses testes. Não foram buscados ou reproduzidos vídeos/músicas protegidos durante a implementação.
+
+## Teste no Windows • Lume 6.0.0-pc.1
+
+1. Extraia o ZIP do instalador e abra o arquivo terminado em `-Setup.exe`. O instalador reutiliza a tela de boas-vindas do Lume, permite escolher a pasta e oferece atalho na área de trabalho. Uma instalação existente pode ser substituída. Para testar sem reinstalar, use o pacote portátil.
+2. No Lume, escolha **YouTube → Biblioteca → Entrar com o Google**. Confirme a conta no Google. Após a validação do perfil, o Lume volta à Biblioteca. Confira o nome, a foto e uma playlist privada do canal ativo.
+3. Salve uma playlist no YouTube Music e use **Sincronizar playlists** no Lume. A lista também é consultada a cada cinco minutos de uso ativo do YouTube. A sincronização traz dados para o Lume. As playlists locais continuam no PC. Uma playlist já aberta pode precisar ser recarregada.
+4. Troque de canal no YouTube, confira a nova biblioteca e reinicie o programa para verificar a persistência. Em **Configurações → Conta do YouTube Music**, saia e confira se o perfil e as listas da conta desapareceram.
+
+O WebView2 fornece o índice da conta e o identificador do canal delegado quando disponíveis. Uma renovação de cookies da mesma identidade preserva as páginas abertas. A biblioteca tenta a ordenação por atividade recente e usa a página padrão se o formato mudar. A leitura é limitada a 100 páginas, 2.000 listas e 5.000 faixas por playlist comum. Uma falha em uma página posterior pode deixar a lista parcial. A sincronização manual permite tentar de novo.

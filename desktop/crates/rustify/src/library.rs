@@ -700,12 +700,20 @@ impl Desk {
             ui.space(16.);
         }
         if root && self.is_ytm() {
+            let connected=self.jobs.ytm.session.connected();
+            let loading=self.loading.contains_key(&Route::library());
+            let label=if !connected {tr("Sign in with Google")} else if loading {tr("Loading…")} else {tr("Sync playlists")};
+            let area=row(ui,44.);
+            if pill(ui,"youtube-account-sync",area,label,Some(Icon::User),false) {
+                if !connected {self.watch_youtube(ui.ctx,crate::youtube_video::GOOGLE_LOGIN.into());}
+                else if !loading {self.reload(Route::Profile); self.reload(Route::library());}
+            }
             self.guest_playlists(ui);
         }
         let items = if root { self.found(false) } else { self.sorted(2, route, None, String::new()) }.unwrap_or_default();
         if items.is_empty() {
             if root && self.is_ytm() {
-                if state(ui, Icon::Library, tr("YouTube Music account"), tr("Continue as guest"), Some((tr("Open my YouTube Music playlists"), Icon::User))) {
+                if state(ui, Icon::Library, tr("YouTube Music account"), if self.jobs.ytm.session.connected(){tr("Nothing here")}else{tr("Continue as guest")}, Some((tr("Open my YouTube Music playlists"), Icon::User))) {
                     self.watch_youtube(ui.ctx, "https://music.youtube.com/library/playlists".into());
                 }
                 return;
@@ -1370,10 +1378,11 @@ impl Desk {
             ui.space(8.);
             group(ui, tr("YouTube Music account"));
             for (key, label, url) in [
-                ("youtube-web-login", tr("Sign in with Google"), "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F"),
+                ("youtube-web-login", tr("Sign in with Google"), crate::youtube_video::GOOGLE_LOGIN),
                 ("youtube-web-library", tr("Open my YouTube Music playlists"), "https://music.youtube.com/library/playlists"),
                 ("youtube-web-logout", tr("Sign out"), "https://accounts.google.com/Logout?continue=https%3A%2F%2Fwww.youtube.com%2F")
             ] {
+                if key=="youtube-web-logout" && !self.jobs.ytm.session.connected(){continue;}
                 let area = row(ui, 44.);
                 if pill(ui, key, area, label, None, false) {
                     if key=="youtube-web-logout" {

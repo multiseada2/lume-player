@@ -1004,7 +1004,7 @@ impl Desk {
         self.v.youtube_video_editing = result.focused;
         let actions = row(ui, 42.);
         for (index, (label, url)) in [(tr("Home"), "https://www.youtube.com/"),
-            (tr("Sign in with Google"), "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"),
+            if self.jobs.ytm.session.connected(){(tr("Playlists"),"https://www.youtube.com/feed/playlists")}else{(tr("Sign in with Google"),crate::youtube_video::GOOGLE_LOGIN)},
             (tr("Subscriptions"), "https://www.youtube.com/feed/subscriptions")].iter().enumerate() {
             let width = (actions.width() / 3.).min(180.);
             if pill(ui, ("youtube-web-navigation", index), sub(actions,index as f32*width,0.,width-6.,34.),label,None,false) {
@@ -1023,6 +1023,7 @@ impl Desk {
             }
         }
         #[cfg(windows)] {
+            ui.ctx.request_repaint_after(std::time::Duration::from_millis(500));
             let target = self.v.youtube_video_id.clone().unwrap_or_else(|| "https://www.youtube.com/".into());
             let height = (ui.clip.bottom() - ui.cursor.y - ui.spacing - 2.).max(0.);
             let bounds = row(ui, height);

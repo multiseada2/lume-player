@@ -1,4 +1,5 @@
 {
+ "Sync playlists": "Sincronizar playlists",
  "YouTube requires sign-in for this item.": "O YouTube exige login para este conteúdo.",
  "YouTube declined playback. Try another track or open the video in YouTube.": "O YouTube recusou a reprodução. Tente outra faixa ou abra o vídeo no YouTube.",
  "YouTube request limit reached. Try again later.": "Limite de solicitações do YouTube atingido. Tente novamente mais tarde.",
@@ -197,7 +198,6 @@
  "Lume is not running from a .app bundle": "O Lume não está sendo executado de um pacote .app",
  "Lume is up to date": "O Lume está atualizado",
  "Lume updated": "Lume atualizado",
- "Rustify.Setup.v1": "Rustify.Setup.v1",
  "Rustify.app": "Rustify.app",
  "Rustify.lnk": "Rustify.lnk",
  "SAVED": "SALVOS",

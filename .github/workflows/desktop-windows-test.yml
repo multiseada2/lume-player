@@ -35,20 +35,32 @@ jobs:
           }
       - name: Check Windows code
         run: cargo check --workspace --locked
-      - name: Build portable test executable
+      - name: Build portable player and native Lume installer
         shell: pwsh
         run: |
           cargo build --release --locked -p rustify
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $exe = "Lume-Desktop-6.0.0-Windows-x64-TEST.exe"
-          Copy-Item "target/release/Rustify.exe" "../$exe"
-          $hash = (Get-FileHash "../$exe" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $exe" | Set-Content "../$exe.sha256" -Encoding ascii
+          ./scripts/package-windows.ps1
+          $portable = "dist/windows/Lume-$env:LUME_DESKTOP_VERSION-windows-x86_64.exe"
+          $setup = "dist/windows/Lume-$env:LUME_DESKTOP_VERSION-windows-x86_64-Setup.exe"
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $setup).Path)
+          $length = (Get-Item $portable).Length
+          $trailer = [Text.Encoding]::ASCII.GetString($bytes, $length, $bytes.Length - $length)
+          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes, 0, $length))
+          if ($trailer -cne "Lume.Setup.v1" -or $hash -ne (Get-FileHash $portable).Hash) { throw "Invalid installer payload" }
+          foreach ($file in @($portable, $setup)) {
+            $digest = (Get-FileHash $file).Hash.ToLowerInvariant()
+            "$digest  $(Split-Path $file -Leaf)" | Set-Content "$file.sha256" -Encoding ascii
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lume-Desktop-Setup-Windows-TEST
+          retention-days: 7
+          if-no-files-found: error
+          path: desktop/dist/windows/*-Setup.exe*
       - uses: actions/upload-artifact@v4
         with:
           name: Lume-Desktop-Windows-TEST
           retention-days: 7
           if-no-files-found: error
-          path: |
-            Lume-Desktop-6.0.0-Windows-x64-TEST.exe
-            Lume-Desktop-6.0.0-Windows-x64-TEST.exe.sha256
+          path: desktop/dist/windows/*-x86_64.exe*

@@ -27,6 +27,26 @@ pub fn video_id(url: &Url) -> Option<String> {
     .then_some(id)
 }
 
+pub const GOOGLE_LOGIN:&str="https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F";
+#[cfg(any(windows, test))]
+fn account_context(raw: &str) -> Option<(bool, u8, Option<String>)> {
+    if raw.len() > 256 {
+        return None;
+    }
+    serde_json::from_str(raw).ok()
+}
+#[cfg(test)]
+#[test]
+fn account_routing_ignores_incomplete_navigation() {
+    assert_eq!(account_context("null"), None);
+    assert_eq!(account_context("[null,0,null]"), None);
+    assert_eq!(account_context("[false,0,null]"), Some((false, 0, None)));
+    assert_eq!(
+        account_context(r#"[true,2,"123456"]"#),
+        Some((true, 2, Some("123456".into())))
+    );
+}
+
 #[cfg(windows)]
 pub mod embed {
     use super::{allowed_navigation, destination};
@@ -43,6 +63,7 @@ pub mod embed {
         bounds: Rect,
         scale: f32,
         checked: f64,
+        account: Option<std::sync::mpsc::Receiver<(String, String)>>,
         sampled: f64,
         metadata: Option<(
             std::sync::mpsc::Sender<(String, String)>,
@@ -53,6 +74,9 @@ pub mod embed {
     impl Player {
         pub fn update(&mut self, window: &Window, slot: Option<(String, Rect)>, scale: f32) {
             let Some((id, rect)) = slot else {
+                if self.current.as_deref() == Some(super::GOOGLE_LOGIN) {
+                    self.current = None;
+                }
                 if let Some(view) = &self.view {
                     let _ = view.set_visible(false);
                 }
@@ -114,6 +138,7 @@ pub mod embed {
         pub fn command(&mut self, command: super::VideoCommand) {
             if let Some(view) = &self.view {
                 if matches!(command, super::VideoCommand::ResetSession) {
+                    self.account = None;
                     let _ = view.clear_all_browsing_data();
                 } else if let Some(script) = command.script() {
                     let _ = view.evaluate_script(script);
@@ -153,40 +178,98 @@ pub mod embed {
             result
         }
 
-        /// Only cookies created in Lume's own WebView profile, scoped by WebView2 to YouTube.
-        pub fn session_cookie(&mut self, now: f64) -> Option<Option<String>> {
-            if now - self.checked < 3. {
-                return None;
-            }
-            self.checked = now;
+        /// Use the active YouTube channel, including delegated brand channels.
+        /// Only WebView2 reads cookies. The script returns non-secret routing fields.
+        pub fn session_cookie(
+            &mut self,
+            now: f64,
+        ) -> Option<Option<rustify_core::ytm::session::WebAccount>> {
             let view = self.view.as_ref()?;
             let url = view.url().ok()?;
             let parsed = reqwest::Url::parse(&url).ok()?;
-            if !matches!(
-                parsed.host_str(),
-                Some("music.youtube.com" | "www.youtube.com" | "youtube.com")
-            ) {
+            if !super::allowed_navigation(&url)
+                || !matches!(
+                    parsed.host_str(),
+                    Some("music.youtube.com" | "www.youtube.com" | "youtube.com")
+                )
+            {
+                self.account = None;
                 return None;
             }
-            let cookies = view.cookies_for_url("https://music.youtube.com/").ok()?;
-            let values: Vec<_> = cookies
-                .iter()
-                .filter(|c| c.secure() == Some(true))
-                .filter(|c| {
-                    c.domain().is_some_and(|d| {
-                        d.trim_start_matches('.') == "youtube.com"
-                            || d.trim_start_matches('.') == "music.youtube.com"
-                    })
+            if let Some(rx) = &self.account {
+                if let Ok((source, raw)) = rx.try_recv() {
+                    self.account = None;
+                    if source != url {
+                        self.checked = now - 3.;
+                        return None;
+                    }
+                    let (logged, index, channel) = super::account_context(&raw)?;
+                    if !logged {
+                        return Some(None);
+                    }
+                    let cookies = view.cookies_for_url("https://music.youtube.com/").ok()?;
+                    let mut values: Vec<_> = cookies
+                        .iter()
+                        .filter(|c| {
+                            c.domain().is_some_and(|d| {
+                                matches!(
+                                    d.trim_start_matches('.'),
+                                    "youtube.com" | "music.youtube.com"
+                                )
+                            })
+                        })
+                        .filter(|c| {
+                            matches!(
+                                c.name(),
+                                "SID"
+                                    | "HSID"
+                                    | "SSID"
+                                    | "APISID"
+                                    | "SAPISID"
+                                    | "SIDCC"
+                                    | "LOGIN_INFO"
+                                    | "VISITOR_INFO1_LIVE"
+                                    | "CONSENT"
+                                    | "SOCS"
+                                    | "__Secure-1PSID"
+                                    | "__Secure-3PSID"
+                                    | "__Secure-1PAPISID"
+                                    | "__Secure-3PAPISID"
+                                    | "__Secure-1PSIDCC"
+                                    | "__Secure-3PSIDCC"
+                                    | "__Secure-1PSIDTS"
+                                    | "__Secure-3PSIDTS"
+                            )
+                        })
+                        .map(|c| format!("{}={}", c.name(), c.value()))
+                        .collect();
+                    values.sort();
+                    if !values.iter().any(|s| {
+                        s.split_once('=').is_some_and(|(k, v)| {
+                            matches!(k, "SAPISID" | "__Secure-1PAPISID" | "__Secure-3PAPISID")
+                                && !v.is_empty()
+                        })
+                    }) {
+                        return None;
+                    }
+                    return Some(Some(rustify_core::ytm::session::WebAccount {
+                        cookie: values.join("; "),
+                        index,
+                        channel,
+                    }));
+                }
+            }
+            if now - self.checked >= 3. {
+                self.checked = now;
+                let (tx, rx) = std::sync::mpsc::channel();
+                let script = r#"(()=>{const c=window.ytcfg;if(!c?.get||document.readyState==='loading')return null;return [c.get('LOGGED_IN'),Number(c.get('SESSION_INDEX')||0),c.get('DELEGATED_SESSION_ID')||null]})()"#;
+                view.evaluate_script_with_callback(script, move |raw| {
+                    let _ = tx.send((url.clone(), raw));
                 })
-                .map(|c| format!("{}={}", c.name(), c.value()))
-                .collect();
-            let connected = cookies.iter().any(|c| {
-                matches!(
-                    c.name(),
-                    "SAPISID" | "__Secure-1PAPISID" | "__Secure-3PAPISID"
-                ) && !c.value().is_empty()
-            });
-            Some(connected.then(|| values.join("; ")))
+                .ok()?;
+                self.account = Some(rx);
+            }
+            None
         }
 
         pub fn take_slot(ctx: &mut rust_glass::Context) -> Option<(String, Rect)> {

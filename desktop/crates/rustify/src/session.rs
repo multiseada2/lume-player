@@ -659,7 +659,7 @@ impl Desk {
         }
         user_data::save_preferences(p);
     }
-    pub fn sync_youtube_web_session(&mut self, cookie: Option<String>, ctx: &mut Context) {
+    pub fn sync_youtube_web_session(&mut self, cookie: Option<rustify_core::ytm::session::WebAccount>, ctx: &mut Context) {
         match self.jobs.ytm.session.update(cookie) {
             Ok(true) => {
                 if let Some(p)=&self.presence { p.clear(); }
@@ -667,6 +667,7 @@ impl Desk {
                 if let Some(pages)=self.service_pages.get_mut(&MusicService::YouTubeMusic) { pages.clear(); }
                 if self.is_ytm() {
                     self.pages.clear(); self.loading.clear(); self.errors.clear();
+                    self.v.found=Default::default();
                     self.reload(Route::Profile); self.reload(Route::library());
                 }
                 ctx.request_repaint();
@@ -768,6 +769,7 @@ impl Desk {
         self.v.selection_anchor = None;
         self.v.search_history_open = false;
         self.v.collection_query.clear();
+        if r!=Route::YouTubeVideos {self.v.youtube_login_pending=false;}
         self.v.youtube_video_editing = false;
         self.v.editing = false;
         self.v.expanded = false;
@@ -1819,6 +1821,12 @@ impl Desk {
         }
     }
     pub fn tick(&mut self, ctx: &mut Context) {
+        if self.is_ytm() && self.jobs.ytm.session.connected() && ctx.time>=self.v.youtube_sync_due {
+            self.v.youtube_sync_due=ctx.time+300.;
+            if !self.loading.contains_key(&Route::library()) && self.pages.contains_key(&Route::library()) {
+                self.reload(Route::library());
+            }
+        }
         if self.v.youtube_web_playback.as_ref().is_some_and(|(_,sampled)|ctx.time-*sampled>10.) {
             self.v.youtube_web_playback=None;
             if let Some(presence)=&self.presence { presence.clear(); }
@@ -1956,7 +1964,12 @@ impl Desk {
                                     self.check_saved(&l.uri)
                                 }
                             }
+                            if youtube && r==Route::library(){self.v.youtube_sync_due=ctx.time+300.;}
                             if let Page::Profile(user) = p.as_ref() {
+                                if youtube && self.v.youtube_login_pending && !user.username.is_empty() {
+                                    self.v.youtube_login_pending=false;
+                                    if self.route==Route::YouTubeVideos { self.go(Route::library()); }
+                                }
                                 self.art.preload_avatar(ctx, &self.jobs, &user.avatar, self.extra.artwork);
                                 if !self.is_ytm() && self.jobs.user != user.username && !user.username.is_empty() {
                                     self.jobs.user = user.username.clone();

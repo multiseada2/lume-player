@@ -14,7 +14,7 @@ use windows::{
 use windows_registry::{Transaction, CURRENT_USER};
 
 const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Lume";
-const TRAILER: &[u8; 16] = b"Rustify.Setup.v1";
+const TRAILER: &[u8; 13] = b"Lume.Setup.v1";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub fn is_setup(file: &mut File) -> io::Result<bool> {

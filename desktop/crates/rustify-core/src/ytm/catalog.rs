@@ -230,11 +230,16 @@ pub async fn load_playlist(client: &YtmClient, uri: &str) -> Result<PlaylistPage
     let v = client.call("browse", json!({ "browseId": browse })).await?;
     let (mut page, mut token) = parse_playlist(&v, id)
         .ok_or_else(|| ytm_err("YouTube Music returned an empty playlist"))?;
-    let max_tracks = if id.starts_with("RD") { 100 } else { 300 };
+    let max_tracks = if id.starts_with("RD") { 100 } else { 5000 };
+    let mut visited = std::collections::HashSet::new();
+    let generation = client.session.generation();
     while page.tracks.len() < max_tracks {
         let Some(cont) = token.take() else {
             break;
         };
+        if visited.len() >= 100 || !visited.insert(cont.clone()) || generation != client.session.generation() {
+            break;
+        }
         let Ok(next_v) = client
             .call("browse", json!({ "continuation": cont }))
             .await
@@ -668,9 +673,10 @@ fn parse_playlist_rows(items: &[Value]) -> (Vec<Track>, Option<String>) {
     let mut tracks = Vec::new();
     let mut token = None;
     for item in items {
-        if let Some(t) = item["continuationItemRenderer"]["continuationEndpoint"]
-            ["continuationCommand"]["token"]
-            .as_str()
+        let endpoint=&item["continuationItemRenderer"]["continuationEndpoint"];
+        if let Some(t)=std::iter::once(endpoint)
+            .chain(arr(&endpoint["commandExecutorCommand"]["commands"]))
+            .find_map(|c|c["continuationCommand"]["token"].as_str())
         {
             token = Some(t.to_owned());
             continue;
@@ -1332,61 +1338,218 @@ fn parse_count(s: &str) -> Option<u64> {
 }
 
 /// The same authenticated library browse used by the web client; public catalog stays available to guests.
-pub async fn load_account_library(client: &YtmClient) -> Result<crate::catalog::LibraryV3, SpotifyError> {
-    if !client.session.connected() { return Ok(Default::default()); }
-    let mut response=client.call("browse",json!({"browseId":"FEmusic_liked_playlists"})).await?;
-    let mut items=Vec::new(); let mut seen=std::collections::HashSet::new();
-    for _ in 0..40 {
-        let mut budget=25000;
-        collect_library(&response,0,&mut budget,&mut items,&mut seen);
-        let Some(token)=find_field(&response,"nextContinuationData",0).and_then(|v|v["continuation"].as_str()).map(str::to_owned) else { break; };
-        if !seen.insert(format!("continuation:{token}")) { break; }
-        response=client.call("browse",json!({"continuation":token})).await?;
+pub async fn load_account_library(
+    client: &YtmClient,
+) -> Result<crate::catalog::LibraryV3, SpotifyError> {
+    if !client.session.connected() {
+        return Ok(Default::default());
     }
-    Ok(crate::catalog::LibraryV3{total_count:items.len() as u64,items})
-}
-fn find_field<'a>(v:&'a Value,key:&str,depth:usize)->Option<&'a Value> {
-    if depth>32 { return None; }
-    match v { Value::Object(fields)=>fields.get(key).or_else(||fields.values().find_map(|v|find_field(v,key,depth+1))),Value::Array(values)=>values.iter().find_map(|v|find_field(v,key,depth+1)),_=>None }
-}
-fn collect_library(v:&Value,depth:usize,budget:&mut usize,items:&mut Vec<crate::catalog::LibraryItem>,seen:&mut std::collections::HashSet<String>) {
-    if depth>32 || *budget==0 || items.len()>=2000 { return; } *budget-=1;
-    if let Some(fields)=v.as_object() {
-        let card=fields.get("musicTwoRowItemRenderer").and_then(parse_two_row_card)
-            .or_else(||fields.get("lockupViewModel").and_then(parse_lockup_card));
-        if let Some(card)=card.filter(|c|c.kind==EntityKind::Playlist && seen.insert(c.uri.clone())) {
-            items.push(crate::catalog::LibraryItem{uri:card.uri,kind:crate::catalog::LibraryKind::Playlist,name:card.title,subtitle:card.subtitle,art:card.art,..Default::default()});
+    let generation = client.session.generation();
+    // Music's recent-activity ordering. Fall back to the canonical browse page if the preset expires.
+    const RECENT: &str = "4qmFsgIrEhdGRW11c2ljX2xpa2VkX3BsYXlsaXN0cxoQZ2dNR0tnUUlBQkFCb0FZQg%3D%3D";
+    let mut response = match client.call("browse", json!({"continuation":RECENT})).await {
+        Ok(v)
+            if v.pointer("/continuationContents/sectionListContinuation/contents")
+                .is_some() =>
+        {
+            v
         }
-        for child in fields.values(){collect_library(child,depth+1,budget,items,seen);}
-    } else if let Some(values)=v.as_array(){for child in values {collect_library(child,depth+1,budget,items,seen);}}
-}
-pub async fn load_account_profile(client:&YtmClient)->Result<crate::actions::UserProfile,SpotifyError> {
-    if !client.session.connected(){return Ok(crate::actions::UserProfile{display_name:"YouTube Music".into(),..Default::default()});}
-    let response=client.call("account/account_menu",json!({})).await?;
-    let header=find_field(&response,"activeAccountHeaderRenderer",0).ok_or_else(||ytm_err("YouTube session expired. Reconnect your account."))?;
-    let display_name=text(&header["accountName"]).unwrap_or_else(||"YouTube Music".into());
-    let sources=header["accountPhoto"]["thumbnails"].as_array().into_iter().flatten().filter_map(|image|{
-        let url=image["url"].as_str()?;
-        let parsed=reqwest::Url::parse(url).ok()?;
-        (parsed.scheme()=="https" && matches!(parsed.host_str(),Some("yt3.ggpht.com"|"yt3.googleusercontent.com"|"lh3.googleusercontent.com"))).then(||ImageSource{url:url.into(),width:image["width"].as_u64().map(|v|v.min(4096) as u32),height:image["height"].as_u64().map(|v|v.min(4096) as u32)})
-    }).collect();
-    Ok(crate::actions::UserProfile{username:format!("youtube-session-{}",client.session.generation()),display_name,avatar:ImageSet{sources},..Default::default()})
+        _ => {
+            client
+                .call("browse", json!({"browseId":"FEmusic_liked_playlists"}))
+                .await?
+        }
+    };
+    let mut items = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for page in 0..100 {
+        if client.session.generation() != generation
+            || response
+                .pointer("/responseContext/mainAppWebResponseContext/loggedOut")
+                .and_then(Value::as_bool)
+                == Some(true)
+        {
+            return Err(ytm_err("YouTube session expired. Reconnect your account."));
+        }
+        let mut budget = 25000;
+        collect_library(&response, 0, &mut budget, &mut items, &mut seen);
+        if page == 99 || items.len() >= 2000 {
+            break;
+        }
+        let Some(token) = library_next(&response) else {
+            break;
+        };
+        if !seen.insert(format!("continuation:{token}")) {
+            break;
+        }
+        match client.call("browse", json!({"continuation":token})).await {
+            Ok(next) => response = next,
+            Err(_) if !items.is_empty() => break,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(crate::catalog::LibraryV3 {
+        total_count: items.len() as u64,
+        items,
+    })
 }
 
-#[cfg(test)] mod account_library_tests {
-    use super::*;
-    #[test] fn private_playlists_are_deduplicated_and_unrelated_cards_ignored() {
-        let playlist=json!({"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Synthetic private list"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLsynthetic_list","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_PLAYLIST"}}}}}});
-        let response=json!({"contents":[playlist.clone(),playlist,{"unrelated":"value"}]});
-        let mut out=vec![]; let mut seen=std::collections::HashSet::new(); let mut budget=1000;
-        collect_library(&response,0,&mut budget,&mut out,&mut seen);
-        assert_eq!(out.len(),1); assert_eq!(out[0].name,"Synthetic private list");
-        assert_eq!(out[0].uri,"ytm:playlist:synthetic_list");
+fn library_next(response: &Value) -> Option<String> {
+    let grid = find_field(response, "gridRenderer", 0)
+        .or_else(|| response.pointer("/continuationContents/gridContinuation"));
+    if let Some(token) = grid.and_then(continuation) {
+        return Some(token);
     }
-    #[test] fn recursive_library_has_a_visit_budget() {
-        let response=json!({"children":[{}, {}, {}]});
-        let mut out=vec![];let mut seen=std::collections::HashSet::new();let mut budget=1;
-        collect_library(&response,0,&mut budget,&mut out,&mut seen);
-        assert_eq!(budget,0); assert!(out.is_empty());
+    let items = grid
+        .map(|g| &g["items"])
+        .or_else(|| find_field(response, "continuationItems", 0));
+    if let Some(items) = items {
+        for row in arr(items) {
+            let endpoint = &row["continuationItemRenderer"]["continuationEndpoint"];
+            let commands = arr(&endpoint["commandExecutorCommand"]["commands"]);
+            if let Some(token) = std::iter::once(endpoint)
+                .chain(commands)
+                .find_map(|command| command["continuationCommand"]["token"].as_str())
+            {
+                return Some(token.to_owned());
+            }
+        }
+    }
+    find_field(response, "nextContinuationData", 0)?["continuation"]
+        .as_str()
+        .map(str::to_owned)
+}
+fn find_field<'a>(v: &'a Value, key: &str, depth: usize) -> Option<&'a Value> {
+    if depth > 32 {
+        return None;
+    }
+    match v {
+        Value::Object(fields) => fields
+            .get(key)
+            .or_else(|| fields.values().find_map(|v| find_field(v, key, depth + 1))),
+        Value::Array(values) => values.iter().find_map(|v| find_field(v, key, depth + 1)),
+        _ => None,
+    }
+}
+fn collect_library(
+    v: &Value,
+    depth: usize,
+    budget: &mut usize,
+    items: &mut Vec<crate::catalog::LibraryItem>,
+    seen: &mut std::collections::HashSet<String>,
+) {
+    if depth > 32 || *budget == 0 || items.len() >= 2000 {
+        return;
+    }
+    *budget -= 1;
+    if let Some(fields) = v.as_object() {
+        let card = fields
+            .get("musicTwoRowItemRenderer")
+            .and_then(parse_two_row_card)
+            .or_else(|| {
+                fields
+                    .get("musicResponsiveListItemRenderer")
+                    .and_then(parse_list_card)
+            })
+            .or_else(|| fields.get("lockupViewModel").and_then(parse_lockup_card));
+        if let Some(card) =
+            card.filter(|c| c.kind == EntityKind::Playlist && seen.insert(c.uri.clone()))
+        {
+            items.push(crate::catalog::LibraryItem {
+                uri: card.uri,
+                kind: crate::catalog::LibraryKind::Playlist,
+                name: card.title,
+                subtitle: card.subtitle,
+                art: card.art,
+                ..Default::default()
+            });
+        }
+        for child in fields.values() {
+            collect_library(child, depth + 1, budget, items, seen);
+        }
+    } else if let Some(values) = v.as_array() {
+        for child in values {
+            collect_library(child, depth + 1, budget, items, seen);
+        }
+    }
+}
+pub async fn load_account_profile(
+    client: &YtmClient,
+) -> Result<crate::actions::UserProfile, SpotifyError> {
+    if !client.session.connected() {
+        return Ok(crate::actions::UserProfile {
+            display_name: "YouTube Music".into(),
+            ..Default::default()
+        });
+    }
+    let response = client.call("account/account_menu", json!({})).await?;
+    let header = find_field(&response, "activeAccountHeaderRenderer", 0)
+        .ok_or_else(|| ytm_err("YouTube session expired. Reconnect your account."))?;
+    let display_name = text(&header["accountName"]).unwrap_or_else(|| "YouTube Music".into());
+    let sources = header["accountPhoto"]["thumbnails"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|image| {
+            let url = image["url"].as_str()?;
+            let parsed = reqwest::Url::parse(url).ok()?;
+            (parsed.scheme() == "https"
+                && matches!(
+                    parsed.host_str(),
+                    Some(
+                        "yt3.ggpht.com" | "yt3.googleusercontent.com" | "lh3.googleusercontent.com"
+                    )
+                ))
+            .then(|| ImageSource {
+                url: url.into(),
+                width: image["width"].as_u64().map(|v| v.min(4096) as u32),
+                height: image["height"].as_u64().map(|v| v.min(4096) as u32),
+            })
+        })
+        .collect();
+    Ok(crate::actions::UserProfile {
+        username: format!("youtube-session-{}", client.session.generation()),
+        display_name,
+        avatar: ImageSet { sources },
+        ..Default::default()
+    })
+}
+
+#[cfg(test)]
+mod account_library_tests {
+    use super::*;
+    #[test]
+    fn private_playlists_are_deduplicated_and_unrelated_cards_ignored() {
+        let playlist = json!({"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Synthetic private list"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLsynthetic_list","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_PLAYLIST"}}}}}});
+        let response = json!({"contents":[playlist.clone(),playlist,{"unrelated":"value"}]});
+        let mut out = vec![];
+        let mut seen = std::collections::HashSet::new();
+        let mut budget = 1000;
+        collect_library(&response, 0, &mut budget, &mut out, &mut seen);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].name, "Synthetic private list");
+        assert_eq!(out[0].uri, "ytm:playlist:synthetic_list");
+    }
+    #[test]
+    fn grid_and_appended_pages_follow_only_continuation_commands() {
+        let grid = json!({"continuationContents":{"gridContinuation":{"continuations":[{"nextContinuationData":{"continuation":"grid"}}]}}});
+        assert_eq!(library_next(&grid).as_deref(), Some("grid"));
+        let end = json!({"continuationItemRenderer":{"continuationEndpoint":{"commandExecutorCommand":{"commands":[{"popup":{}},{"continuationCommand":{"token":"next"}}]}}}});
+        let append = json!({"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[end]}}]});
+        assert_eq!(library_next(&append).as_deref(), Some("next"));
+        assert_eq!(
+            library_next(&json!({"menu":{"continuationCommand":{"token":"wrong"}}})),
+            None
+        );
+    }
+    #[test]
+    fn recursive_library_has_a_visit_budget() {
+        let response = json!({"children":[{}, {}, {}]});
+        let mut out = vec![];
+        let mut seen = std::collections::HashSet::new();
+        let mut budget = 1;
+        collect_library(&response, 0, &mut budget, &mut out, &mut seen);
+        assert_eq!(budget, 0);
+        assert!(out.is_empty());
     }
 }

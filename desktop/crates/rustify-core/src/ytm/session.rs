@@ -6,13 +6,35 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
-#[derive(Clone, Serialize, Deserialize)]
-struct Stored {
-    cookie: String,
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+pub struct WebAccount {
+    pub cookie: String,
+    #[serde(default)]
+    pub index: u8,
+    #[serde(default)]
+    pub channel: Option<String>,
+}
+impl WebAccount {
+    fn valid(&self) -> bool {
+        validate(&self.cookie)
+            && self.index < 100
+            && self.channel.as_deref().is_none_or(|id| {
+                (1..=32).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_digit())
+            })
+    }
+    fn identity(&self) -> (u8, Option<&str>, Option<&str>) {
+        let sid = self
+            .cookie
+            .split(';')
+            .filter_map(|p| p.trim().split_once('='))
+            .find(|(k, _)| matches!(*k, "SAPISID" | "__Secure-1PAPISID" | "__Secure-3PAPISID"))
+            .map(|(_, v)| v);
+        (self.index, self.channel.as_deref(), sid)
+    }
 }
 #[derive(Clone, Default)]
 pub struct WebSession {
-    state: Arc<Mutex<(u64, Option<Stored>)>>,
+    state: Arc<Mutex<(u64, Option<WebAccount>)>>,
 }
 fn path() -> std::path::PathBuf {
     crate::user_data::data_dir().join("youtube_web_session.json")
@@ -35,8 +57,8 @@ impl WebSession {
         let stored = std::fs::metadata(path())
             .ok()
             .filter(|m| m.len() <= 65536)
-            .and_then(|_| read_private::<Stored>(&path()).ok())
-            .and_then(|(s, _)| validate(&s.cookie).then_some(s));
+            .and_then(|_| read_private::<WebAccount>(&path()).ok())
+            .and_then(|(s, _)| s.valid().then_some(s));
         Self {
             state: Arc::new(Mutex::new((0, stored))),
         }
@@ -51,21 +73,18 @@ impl WebSession {
             .1
             .is_some()
     }
-    pub fn update(&self, cookie: Option<String>) -> Result<bool, SpotifyError> {
-        if cookie.as_ref().is_some_and(|c| !validate(c)) {
+    pub fn update(&self, cookie: Option<WebAccount>) -> Result<bool, SpotifyError> {
+        if cookie.as_ref().is_some_and(|c| !c.valid()) {
             return Err(invalid());
         }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.1.as_ref().map(|s| &s.cookie) == cookie.as_ref() {
+        if state.1 == cookie {
             return Ok(false);
         }
-        if let Some(cookie) = &cookie {
-            write_private(
-                &path(),
-                &Stored {
-                    cookie: cookie.clone(),
-                },
-            )?;
+        let changed =
+            state.1.as_ref().map(WebAccount::identity) != cookie.as_ref().map(WebAccount::identity);
+        if let Some(account) = &cookie {
+            write_private(&path(), account)?;
         } else {
             match std::fs::remove_file(path()) {
                 Ok(()) => {}
@@ -73,12 +92,14 @@ impl WebSession {
                 Err(e) => return Err(e.into()),
             }
         }
-        state.0 = state.0.wrapping_add(1);
-        state.1 = cookie.map(|cookie| Stored { cookie });
-        Ok(true)
+        if changed {
+            state.0 = state.0.wrapping_add(1);
+        }
+        state.1 = cookie;
+        Ok(changed)
     }
     /// Standard web-client authorization; this is not used for media URLs or third-party requests.
-    pub(crate) fn headers(&self, timestamp: u64) -> Option<(String, String)> {
+    pub(crate) fn headers(&self, timestamp: u64) -> Option<(WebAccount, String)> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let cookie = &state.1.as_ref()?.cookie;
         let values: Vec<_> = cookie
@@ -99,7 +120,7 @@ impl WebSession {
                 auth.push(format!("{scheme} {timestamp}_{hex}"));
             }
         }
-        Some((cookie.clone(), auth.join(" ")))
+        Some((state.1.as_ref()?.clone(), auth.join(" ")))
     }
 }
 #[cfg(test)]
@@ -117,13 +138,23 @@ mod tests {
         let session = WebSession {
             state: Arc::new(Mutex::new((
                 1,
-                Some(Stored {
+                Some(WebAccount {
                     cookie: "SAPISID=synthetic".into(),
+                    index: 2,
+                    channel: Some("123456".into()),
                 }),
             ))),
         };
         let (cookie, auth) = session.headers(42).unwrap();
-        assert_eq!(cookie, "SAPISID=synthetic");
+        assert_eq!(cookie.cookie, "SAPISID=synthetic");
+        assert_eq!(cookie.index, 2);
+        let mut rotated = cookie.clone();
+        rotated.cookie.push_str("; SIDCC=new");
+        assert_eq!(cookie.identity(), rotated.identity());
+        rotated.channel = None;
+        assert_ne!(cookie.identity(), rotated.identity());
+        rotated.channel = Some("123\r\n".into());
+        assert!(!rotated.valid());
         assert!(auth.starts_with("SAPISIDHASH 42_"));
         assert_ne!(auth, session.headers(43).unwrap().1);
         assert!(!auth.contains("synthetic"));

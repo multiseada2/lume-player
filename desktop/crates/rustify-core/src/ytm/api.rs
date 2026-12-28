@@ -307,14 +307,20 @@ impl YtmClient {
             .header("Referer", ORIGIN)
             .header("X-YouTube-Client-Name", "67")
             .header("X-YouTube-Client-Version", &web.version)
-            .header("Cookie", CONSENT)
             .timeout(Duration::from_secs(15));
-        if !web.visitor_data.is_empty() {
-            req = req.header("X-Goog-Visitor-Id", &web.visitor_data);
-        }
-        if let Some((cookie, authorization)) = self.session.headers(unix_secs()) {
-            req = req.header("Cookie", cookie).header("Authorization", authorization)
-                .header("X-Goog-AuthUser", "0").header("X-Youtube-Bootstrap-Logged-In", "true");
+        if let Some((account, authorization)) = self.session.headers(unix_secs()) {
+            // Never mix anonymous bootstrap identity or duplicate Cookie headers with a signed-in request.
+            payload["context"]["client"].as_object_mut().unwrap().remove("visitorData");
+            req = req.header("Cookie", account.cookie).header("Authorization", authorization)
+                .header("X-Goog-AuthUser", account.index.to_string()).header("X-Youtube-Bootstrap-Logged-In", "true");
+            if let Some(channel) = account.channel {
+                req = req.header("X-Goog-PageId", channel);
+            }
+        } else {
+            req = req.header("Cookie", CONSENT);
+            if !web.visitor_data.is_empty() {
+                req = req.header("X-Goog-Visitor-Id", &web.visitor_data);
+            }
         }
         let resp = req.json(&payload).send().await?;
         let status = resp.status();
@@ -326,7 +332,7 @@ impl YtmClient {
             });
         }
         let v: Value = serde_json::from_str(&text)?;
-        if web.visitor_data.is_empty() {
+        if !self.session.connected() && web.visitor_data.is_empty() {
             if let Some(vis) = response_visitor(&v) {
                 self.keep_visitor(vis).await;
             }

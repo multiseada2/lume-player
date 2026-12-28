@@ -536,7 +536,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0)).unwrap()
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap()
         };
         // Nothing is locked for root.
         if fs::File::open(&path).is_err() {
@@ -576,7 +576,7 @@ mod tests {
         fs::create_dir_all(&inner).unwrap();
         fs::write(inner.join("One.mp3"), b"").unwrap();
         let (found, _) = scan(vec![], &[dir.clone()]).unwrap();
-        fs::set_permissions(&inner, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&inner, fs::Permissions::from_mode(0o000)).unwrap();
         // Nothing is locked for root.
         if fs::read_dir(&inner).is_err() {
             assert_eq!(scan(found, &[dir.clone()]).unwrap().0.len(), 1);

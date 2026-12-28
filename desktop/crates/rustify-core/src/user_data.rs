@@ -323,6 +323,18 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_settings_write_keeps_previous_preferences() {
+        let dir = std::env::temp_dir().join(format!("lume-interrupted-settings-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("preferences.json");
+        let mut prefs = Preferences::default();
+        prefs.volume = 0.31;
+        save_preferences_to(&path, &prefs).unwrap();
+        fs::write(path.with_extension("json.tmp"), b"{incomplete").unwrap();
+        assert_eq!(load_preferences_from(&path).volume, 0.31);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
     fn preferences_roundtrip() {
         let dir = std::env::temp_dir().join(format!("rustify-prefs-test-{}", std::process::id()));
         let path = dir.join("prefs.json");

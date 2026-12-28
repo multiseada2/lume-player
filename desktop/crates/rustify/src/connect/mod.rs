@@ -1537,7 +1537,7 @@ mod tests {
         let jobs = Jobs {
             api: ApiClient::from_session(&session),
             ytm: rustify_core::YtmClient::new(),
-            youtube_account: Default::default(),
+
             service: Default::default(),
             user: session.username().unwrap_or_default(),
             tx: mpsc::channel().0,

@@ -64,3 +64,13 @@ cargo build --release -p rustify
 ## Créditos e licenças
 - Interface Liquid Glass e cliente Spotify: [Davidonchik/rustify](https://github.com/Davidonchik/rustify) (MIT).
 - Transporte InnerTube e lógica YouTube Music: [grapedjuice/ytm-rs](https://github.com/grapedjuice/ytm-rs) (GPL-3.0).
+
+## Candidata local 6.0.0
+
+Na versão Windows, **YouTube → Lume Player** reúne Home, pesquisa, inscrições e vídeos do site oficial. **Entrar com Google** abre a página Google nesse perfil web do Lume. **Minhas playlists** abre a biblioteca do YouTube Music no mesmo perfil; **Sair** abre a saída Google. Não há importação de JSON ou cadastro de cliente Google pelo ouvinte.
+
+O perfil WebView2 fica no diretório de dados `youtube-webview`, separado do navegador pessoal. O player reutiliza a janela ao navegar e a oculta ao sair da aba. A biblioteca autenticada permanece no site oficial; favoritos e playlists locais do Lume continuam separados. Não há transferência de sessão para o backend nativo nesta candidata.
+
+O Google pode recusar login incorporado. A entrada real, reinício e logout precisam ser validados em Windows antes da distribuição; não há contorno de bloqueio do provedor. Anúncios e disponibilidade seguem o serviço e a conta.
+
+A autenticação Spotify permanece independente. O pacote proposto é `v6.0.0-pc.1`. Não houve publicação. Consulte os registros em `docs/lume/`.

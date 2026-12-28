@@ -1610,14 +1610,17 @@ async fn ambient_cover_and_youtube_lyrics() {
     audio.duration_ms = track.duration_ms;
     audio.now_playing = Some(track.clone());
     let screen = host.ctx.screen;
-    let before = desk.ambient_glow(&mut host.ctx, screen).0;
+    host.ctx.dt = 0.;
+    let before = desk.ambient_scene(&mut host.ctx, screen);
     Arc::make_mut(&mut desk.audio).position_ms = 6000;
-    let after = desk.ambient_glow(&mut host.ctx, screen).0;
-    assert_ne!(before.center(), after.center());
+    let after = desk.ambient_scene(&mut host.ctx, screen);
+    // Seeking cannot jump the decorative clock.
+    let center = |scene: &[crate::ambient::Layer]| match scene[0] { crate::ambient::Layer::Glow(r,_) => r.center(), _ => Vec2::ZERO };
+    assert_eq!(center(&before), center(&after));
     host.ctx.theme.reduce_motion = true;
-    let still = desk.ambient_glow(&mut host.ctx, screen).0;
+    let still = desk.ambient_scene(&mut host.ctx, screen);
     Arc::make_mut(&mut desk.audio).position_ms = 9000;
-    assert_eq!(still.center(), desk.ambient_glow(&mut host.ctx, screen).0.center());
+    assert_eq!(center(&still), center(&desk.ambient_scene(&mut host.ctx, screen)));
     host.ctx.theme.reduce_motion = false;
     desk.v.pane = Pane::Lyrics;
     let mut app = Preview(desk, glow);
@@ -2219,4 +2222,25 @@ async fn mix_editor_visuals() {
     w.app.0.set_skin(&mut w.host.ctx, Skin::Spotify);
     w.desk().extra.mix_effects = false;
     w.desk().extra.mixes.remove("spotify:playlist:m_road");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "isolated fixture profile and headless GPU required"]
+async fn lume6_candidate_screens() {
+    i18n::set(Language::PortugueseBrazil);
+    for (skin, name) in [(Skin::Glass, "glass"), (Skin::Spotify, "spotify")] {
+        for scale in [1., 1.25, 1.5, 2.] {
+            let mut w = Walk::scaled(((1000. * scale) as u32, (720. * scale) as u32), scale).await;
+            w.app.0.set_skin(&mut w.host.ctx, skin);
+            w.desk().extra.language = Some(Language::PortugueseBrazil);
+            w.desk().extra.ambient_motion = AmbientMotion::Aurora;
+            w.go(Route::Settings).await;
+            w.scroll_to("Animação do fundo", 200.).await;
+            w.save(&format!("lume6-{name}-{}-appearance", (scale*100.) as u32));
+            w.scroll_to("Testar conexão", 300.).await;
+            assert!(w.find("Testar conexão").is_some());
+            w.save(&format!("lume6-{name}-{}-discord", (scale*100.) as u32));
+        }
+    }
+    i18n::set(Language::English);
 }

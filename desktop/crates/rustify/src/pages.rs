@@ -1002,34 +1002,23 @@ impl Desk {
             self.watch_youtube(ui.ctx, destination.into());
         }
         self.v.youtube_video_editing = result.focused;
-        #[cfg(windows)]
-        if let Some(id) = self.v.youtube_video_id.clone() {
-            let actions = row(ui, 42.);
-            if pill(ui, "youtube-video-external", sub(actions, 108., 0., 156., 34.), tr("Open YouTube"), None, false) {
-                self.v.youtube_video_id = None;
-                ui.ctx.host_commands.push(HostCommand::OpenUrl(format!("https://www.youtube.com/watch?v={id}")));
-                return;
+        let actions = row(ui, 42.);
+        for (index, (label, url)) in [(tr("Home"), "https://www.youtube.com/"),
+            (tr("Sign in with Google"), "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"),
+            (tr("Subscriptions"), "https://www.youtube.com/feed/subscriptions")].iter().enumerate() {
+            let width = (actions.width() / 3.).min(180.);
+            if pill(ui, ("youtube-web-navigation", index), sub(actions,index as f32*width,0.,width-6.,34.),label,None,false) {
+                self.watch_youtube(ui.ctx, (*url).into());
             }
-            if pill(ui, "youtube-video-close", sub(actions, 0., 0., 100., 34.), tr("Close"), None, false) {
-                self.v.youtube_video_id = None;
-            } else {
-                let height = (ui.available_width() * 9. / 16.)
-                    .min(ui.clip.bottom() - ui.cursor.y - ui.spacing - 2.)
-                    .max(0.);
-                let bounds = row(ui, height);
-                if bounds.width() >= 200. && bounds.height() >= 200.
-                    && bounds.top() >= ui.clip.top() && bounds.bottom() <= ui.clip.bottom() + 1.
-                    && self.v.menu.is_none()
-                {
-                    ui.ctx.set(Id::new(crate::youtube_video::embed::SLOT), Some((id, bounds)));
-                }
-            }
-            return;
         }
-
-        let a = row(ui, 42.);
-        if pill(ui, "youtube-subscriptions", sub(a, 0., 0., 156., 34.), tr("Subscriptions"), None, false) {
-            ui.ctx.host_commands.push(HostCommand::OpenUrl("https://www.youtube.com/feed/subscriptions".into()));
+        #[cfg(windows)] {
+            let target = self.v.youtube_video_id.clone().unwrap_or_else(|| "https://www.youtube.com/".into());
+            let height = (ui.clip.bottom() - ui.cursor.y - ui.spacing - 2.).max(0.);
+            let bounds = row(ui, height);
+            if bounds.width() >= 200. && bounds.height() >= 200. && bounds.top() >= ui.clip.top()
+                && bounds.bottom() <= ui.clip.bottom()+1. && self.v.menu.is_none() {
+                ui.ctx.set(Id::new(crate::youtube_video::embed::SLOT), Some((target,bounds)));
+            }
         }
     }
 

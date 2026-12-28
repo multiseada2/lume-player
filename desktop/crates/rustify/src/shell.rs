@@ -309,9 +309,9 @@ impl Desk {
         });
         let accent = palette.map(|hex| {
             let (hue, saturation, _) = Color::hex(hex).to_hsv();
-            Color::from_hsv(hue, saturation.clamp(0.08, 0.55), 0.96)
+            Color::from_hsv(hue, saturation.min(0.55), 0.96)
         });
-        let fallback = if css::spotify() { SPOTIFY_GREEN } else { ACCENT };
+        let fallback = Color::hex(0xe8ad55);
         let target = accent.unwrap_or(fallback);
         let smooth = if ctx.theme.reduce_motion {
             target
@@ -327,39 +327,13 @@ impl Desk {
             self.spotify_layout(ctx, g)
         } else {
             self.backdrop(ctx, g);
-            let (area, glow) = self.ambient_glow(ctx, ctx.screen);
-            if glow.a > 0. {
-                ctx.background().image(area, 0., g, UV, glow);
-            }
+            let scene = self.ambient_scene(ctx, ctx.screen);
+            crate::ambient::paint(&mut ctx.background(), &scene, g, 1.);
             self.layout(ctx)
         }
         self.overlays(ctx, show_news);
         #[cfg(feature = "lab")]
         self.tuner(ctx);
-    }
-    pub fn ambient_glow(&self, ctx: &mut Context, area: Rect) -> (Rect, Color) {
-        let mode = if self.extra.plain || ctx.theme.reduce_motion || self.extra.eco {
-            AmbientMotion::Still
-        } else {
-            self.extra.ambient_motion
-        };
-        let preview = self.route == Route::Settings;
-        let moving = (self.audio.is_playing() || preview) && mode != AmbientMotion::Still;
-        if moving {
-            ctx.request_repaint_after(Duration::from_millis(40));
-        }
-        let seconds = if preview { ctx.time as f32 } else { self.audio.position_ms as f32 / 1000. };
-        let phase = seconds * 0.52;
-        let (x, y, size, opacity) = match mode {
-            AmbientMotion::Still => (0.60, 0.29, vec2(1.45, 1.45), 0.26),
-            AmbientMotion::Drift => (0.50 + phase.sin() * 0.41, 0.29, vec2(1.08, 1.36), 0.48),
-            AmbientMotion::Pulse => (0.55, 0.30, Vec2::splat(1.30 + (phase * 2.).sin() * 0.18), 0.34 + (phase * 2.).sin() * 0.20),
-            AmbientMotion::Orbit => (0.50 + phase.cos() * 0.33, 0.50 + phase.sin() * 0.35, vec2(0.92, 1.14), 0.52),
-            AmbientMotion::Wave => (0.50 + phase.sin() * 0.39, 0.52, vec2(0.59, 1.90), 0.53),
-        };
-        let color = if self.extra.plain { Color::TRANSPARENT } else { accent_color().fade(opacity) };
-        let size = vec2(area.width() * size.x, area.height() * size.y);
-        (Rect::from_center_size(area.min + vec2(x * area.width(), y * area.height()), size), color)
     }
     fn layout(&mut self, ctx: &mut Context) {
         let (t, s) = (self.look, ctx.screen);
@@ -948,7 +922,12 @@ impl Desk {
     }
     /// The listener's picture, which opens the settings.
     pub fn me(&mut self, ui: &mut Ui, a: Rect) {
-        let (r, h) = hit(ui, "me", a, tr("Profile and settings"));
+        let name = match self.pages.get(&Route::Profile).map(AsRef::as_ref) {
+            Some(Page::Profile(profile)) if !profile.display_name.is_empty() => profile.display_name.as_str(),
+            _ => tr("Profile and settings"),
+        };
+        let label = format!("{} · {}", name, if self.is_ytm() { "YouTube Music" } else { "Spotify" });
+        let (r, h) = hit(ui, "me", a, &label);
         let art = match self.pages.get(&Route::Profile).map(AsRef::as_ref) {
             Some(Page::Profile(p)) => p.avatar.clone(),
             _ => ImageSet::default(),
@@ -957,14 +936,14 @@ impl Desk {
             lume_logo(ui, a);
         } else {
             self.cover(ui, a, &art, true, Icon::User);
-            lume_logo(ui, sub(a, a.width() - 13., a.height() - 13., 17., 17.));
+
         }
         let on = self.route == Route::Settings;
         ui.painter().stroke(a.expand(2.), Corner::Capsule, 1.5, Color::white(h * 0.8).lerp(accent_color(), on as u8 as f32));
         if r.hovered && self.v.rail {
-            beside(ui, r.id, a, tr("Profile and settings"))
+            beside(ui, r.id, a, &label)
         } else if r.hovered {
-            tooltip(ui.ctx, r.id, a, tr("Profile and settings"))
+            tooltip(ui.ctx, r.id, a, &label)
         }
         if r.clicked() {
             if self.route != Route::Settings {

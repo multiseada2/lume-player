@@ -704,18 +704,9 @@ impl Desk {
         }
         let items = if root { self.found(false) } else { self.sorted(2, route, None, String::new()) }.unwrap_or_default();
         if items.is_empty() {
-            if root && self.is_ytm() && !self.v.youtube_signed_in {
-                if self.v.youtube_account_task.is_some() {
-                    state(ui, Icon::Library, tr("Finish sign-in in your browser…"), "", None);
-                } else if self.jobs.youtube_account.configured() {
-                    if state(ui, Icon::Library, tr("YouTube Music account"), "", Some((tr("Sign in with Google"), Icon::User))) {
-                        self.v.youtube_account_task = Some(self.jobs.youtube_sign_in(true));
-                    }
-                } else if state(ui, Icon::Library, tr("YouTube Music account"),
-                    tr("Choose a valid Google Desktop OAuth JSON file."),
-                    Some((tr("Import OAuth configuration"), Icon::User))) && self.can_pick(ui.ctx)
-                {
-                    self.v.youtube_account_task = Some(self.jobs.import_youtube_oauth());
+            if root && self.is_ytm() {
+                if state(ui, Icon::Library, tr("YouTube Music account"), tr("Continue as guest"), Some((tr("Open my YouTube Music playlists"), Icon::User))) {
+                    self.watch_youtube(ui.ctx, "https://music.youtube.com/library/playlists".into());
                 }
                 return;
             }
@@ -1378,37 +1369,13 @@ impl Desk {
         if !searching && self.is_ytm() {
             ui.space(8.);
             group(ui, tr("YouTube Music account"));
-            if self.v.youtube_account_task.is_some() {
-                note(ui, tr("Finish sign-in in your browser…"));
-            } else if self.v.youtube_signed_in || self.jobs.youtube_account.configured() {
-                let signed_in = self.v.youtube_signed_in;
-                let label = if signed_in { tr("Sign out") } else { tr("Sign in with Google") };
+            for (key, label, url) in [
+                ("youtube-web-login", tr("Sign in with Google"), "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F"),
+                ("youtube-web-library", tr("Open my YouTube Music playlists"), "https://music.youtube.com/library/playlists"),
+                ("youtube-web-logout", tr("Sign out"), "https://accounts.google.com/Logout?continue=https%3A%2F%2Fwww.youtube.com%2F")
+            ] {
                 let area = row(ui, 44.);
-                if pill(ui, "youtube-account", area, label, None, signed_in) {
-                    self.v.youtube_account_task = Some(self.jobs.youtube_sign_in(!signed_in));
-                }
-                if signed_in {
-                    note(ui, tr("Connected to YouTube Music"));
-                    if let Some(name) = self.jobs.youtube_account.channel_name() {
-                        note(ui, &name);
-                    }
-                }
-            } else {
-                note(ui, tr("Using YouTube Music without an account."));
-                let area = row(ui, 44.);
-                if pill(ui, "youtube-library-web", area, tr("Open my YouTube Music playlists"), None, false) {
-                    ui.ctx.host_commands.push(HostCommand::OpenUrl(
-                        "https://music.youtube.com/library/playlists".into(),
-                    ));
-                }
-            }
-            if !self.v.youtube_signed_in && self.v.youtube_account_task.is_none() {
-                let area = row(ui, 44.);
-                if pill(ui, "youtube-import-oauth", area, tr("Import OAuth configuration"), None, false)
-                    && self.can_pick(ui.ctx)
-                {
-                    self.v.youtube_account_task = Some(self.jobs.import_youtube_oauth());
-                }
+                if pill(ui, key, area, label, None, false) { self.watch_youtube(ui.ctx, url.into()); }
             }
             let area = row(ui, 44.);
             let history_label = if self.extra.youtube_history_disabled {
@@ -1776,12 +1743,38 @@ impl Desk {
             self.save()
         }
         let a = self.setting(ui, tr("Background animation"));
-        let modes = [AmbientMotion::Still, AmbientMotion::Drift, AmbientMotion::Pulse, AmbientMotion::Orbit, AmbientMotion::Wave];
+        let modes = crate::ambient::MODES;
         let mut motion = modes.iter().position(|mode| *mode == self.extra.ambient_motion).unwrap_or(1);
         if ui.in_rect("ambient-motion", a, |ui| {
-            ComboBox::new(&mut motion, &[tr("Still"), tr("Drift"), tr("Pulse"), tr("Orbit"), tr("Wave")]).width(a.width()).show(ui)
+            ComboBox::new(&mut motion, &crate::ambient::names()).width(a.width()).show(ui)
         }) {
             self.extra.ambient_motion = modes[motion];
+            self.save();
+        }
+        for (index, label) in ["Animation intensity", "Animation speed", "Animation quality"].iter().enumerate() {
+            let a = self.setting(ui, tr(label));
+            let value = match index { 0 => &mut self.extra.ambient_intensity, 1 => &mut self.extra.ambient_speed, _ => &mut self.extra.ambient_quality };
+            let mut selected = (*value).min(2) as usize;
+            if ui.in_rect(("ambient-option", index), a, |ui| ComboBox::new(&mut selected, &[tr("Low"), tr("Balanced"), tr("High")]).width(a.width()).show(ui)) {
+                *value = selected as u8;
+                self.save();
+            }
+        }
+        if self.setting_switch(ui, tr("Random background per track"), self.extra.ambient_random) {
+            self.extra.ambient_random ^= true;
+            self.save();
+        }
+        if self.extra.ambient_motion == AmbientMotion::LiveSpectrum {
+            note(ui, tr("Live spectrum uses local playback; remote playback uses ambient motion."));
+        }
+        if !searching { crate::ambient::previews(self, ui); }
+        let a = row(ui, 38.);
+        if pill(ui, "reset-ambient", a, tr("Reset background"), None, false) {
+            self.extra.ambient_motion = AmbientMotion::Drift;
+            self.extra.ambient_intensity = 1;
+            self.extra.ambient_speed = 1;
+            self.extra.ambient_quality = 1;
+            self.extra.ambient_random = false;
             self.save();
         }
         if self.setting_switch(ui, tr("Library as covers only"), self.extra.compact) {
@@ -1889,6 +1882,11 @@ impl Desk {
             self.save()
         }
         if !searching { group(ui, tr("Discord Rich Presence")); }
+        if self.setting_switch(ui, tr("Private listening"), self.extra.discord_private) {
+            self.extra.discord_private ^= true;
+            self.reset_discord_presence();
+            self.save();
+        }
         if self.setting_switch(ui, tr("Share listening activity"), self.extra.discord) {
             self.extra.discord ^= true;
             self.reset_discord_presence();
@@ -1921,17 +1919,37 @@ impl Desk {
             if let Some(p) = &self.presence {
                 if self.v.last_presence.is_none() {
                     tr("Ready to share when you play music.")
-                } else if p.connected() {
-                    tr("Discord accepted your listening activity.")
-                } else {
-                    tr("Waiting for the Discord desktop app.")
-                }
-            } else if self.extra.discord {
+                } else { match p.status() {
+                    discord::PresenceStatus::Accepted => tr("Discord accepted your listening activity."),
+                    discord::PresenceStatus::Rejected => tr("Discord rejected the activity. Check the Lume application ID."),
+                    discord::PresenceStatus::Ready => tr("Discord connection ready."),
+                    discord::PresenceStatus::Disconnected => tr("Waiting for the Discord desktop app."),
+                } }
+            } else if self.extra.discord && !self.extra.discord_private {
                 tr("Set the Lume application ID to share on Discord.")
             } else {
                 tr("Sharing is off.")
             },
         );
+        let a = row(ui, 38.);
+        if pill(ui, "discord-test", a, tr("Test connection"), None, false) && self.v.discord_test.is_none() {
+            let id = if discord::valid_client_id(&self.extra.discord_application_id) {
+                Some(self.extra.discord_application_id.clone())
+            } else { discord::configured_client_id() };
+            if let Some(id) = id {
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || { let _ = tx.send(discord::test_handshake(&id)); });
+                self.v.discord_test = Some(rx);
+                self.v.discord_test_result = None;
+            } else { self.v.discord_test_result = Some(tr("Set the Lume application ID to share on Discord.")); }
+        }
+        if let Some(rx) = &self.v.discord_test {
+            if let Ok(ok) = rx.try_recv() {
+                self.v.discord_test_result = Some(if ok { tr("Discord connection ready.") } else { tr("Discord unavailable or application ID rejected.") });
+                self.v.discord_test = None;
+            } else { ui.ctx.request_repaint_after(Duration::from_millis(200)); }
+        }
+        if let Some(result) = self.v.discord_test_result { note(ui, result); }
         if !searching { group(ui, tr("Storage")); }
         let a = self.setting(ui, tr("Cache limit after restart"));
         let limits = [128, 256, 512, 1024, 2048];

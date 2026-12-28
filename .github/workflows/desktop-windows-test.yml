@@ -1,0 +1,45 @@
+name: Lume Desktop — Windows test artifact
+
+on:
+  push:
+    branches: ['test/lume-desktop-6-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      LUME_DESKTOP_VERSION: 6.0.0-pc.1
+      LUME_DISCORD_CLIENT_ID: ${{ vars.LUME_DISCORD_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop -> target
+      - name: Check Windows code
+        run: cargo check --workspace --locked
+      - name: Build portable test executable
+        shell: pwsh
+        run: |
+          cargo build --release --locked -p rustify
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = "Lume-Desktop-6.0.0-Windows-x64-TEST.exe"
+          Copy-Item "target/release/Rustify.exe" "../$exe"
+          $hash = (Get-FileHash "../$exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $exe" | Set-Content "../$exe.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lume-Desktop-Windows-TEST
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            Lume-Desktop-6.0.0-Windows-x64-TEST.exe
+            Lume-Desktop-6.0.0-Windows-x64-TEST.exe.sha256

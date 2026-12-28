@@ -206,6 +206,24 @@ impl ApiClient {
         decode_bytes(resp).await
     }
 
+    /// Artwork has a separate streaming budget; audio downloads retain their own limits.
+    pub async fn get_public_image(&self, url: &str) -> Result<Vec<u8>, SpotifyError> {
+        let invalid = || SpotifyError::Io(std::io::Error::other("Invalid or oversized artwork."));
+        let parsed = reqwest::Url::parse(url).map_err(|_| invalid())?;
+        if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err(invalid());
+        }
+        let mut response = self.http.get(parsed).send().await?.error_for_status()?;
+        const MAX: usize = 8 * 1024 * 1024;
+        if response.content_length().is_some_and(|n| n > MAX as u64) { return Err(invalid()); }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if chunk.len() > MAX - bytes.len() { return Err(invalid()); }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }
+
     /// Unauthenticated GET that hands over the body as it arrives. `offset`
     /// asks for the rest of a file after an interrupted download.
     pub async fn open_public(

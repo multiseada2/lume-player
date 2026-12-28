@@ -26,13 +26,10 @@ pub enum ExportOutcome {
 pub enum Event {
     Outputs(Vec<(String, String)>),
     Account(String, String),
-    YouTubeAuthorization(String),
-    YouTubeOAuthImported(Option<bool>),
     GuestPlaylistImported(Result<GuestPlaylist, ()>),
     GuestPlaylistExported(bool),
-    YouTubeAccount { signing_in: bool, succeeded: bool },
     Saved(String, u64, bool),
-    Page(Route, u64, Result<Arc<Page>, &'static str>),
+    Page(Route, u64, bool, u64, Result<Arc<Page>, &'static str>),
     /// `Err(true)` if the server does not have the picture. The bool is true
     /// when the bytes came from a local/disk cache and should show without a fade.
     Art(String, Result<(u32, u32, Vec<u8>, u32, Vec<u8>), bool>, bool),
@@ -63,7 +60,6 @@ pub enum Event {
 pub struct Jobs {
     pub api: ApiClient,
     pub ytm: rustify_core::YtmClient,
-    pub youtube_account: rustify_core::ytm::account::Account,
     pub service: Arc<std::sync::atomic::AtomicU8>,
     pub user: String,
     pub tx: mpsc::Sender<Event>,
@@ -89,28 +85,6 @@ impl Jobs {
     }
     pub fn send(&self, event: Event) {
         let _ = self.tx.send(event);
-    }
-    pub fn youtube_sign_in(&self, signing_in: bool) -> tokio::task::JoinHandle<()> {
-        let jobs = self.clone();
-        tokio::spawn(async move {
-            let result = if signing_in {
-                jobs.youtube_account.sign_in(|url| jobs.send(Event::YouTubeAuthorization(url))).await
-            } else {
-                jobs.youtube_account.sign_out().await
-            };
-            jobs.send(Event::YouTubeAccount { signing_in, succeeded: result.is_ok() });
-        })
-    }
-    pub fn import_youtube_oauth(&self) -> tokio::task::JoinHandle<()> {
-        let jobs = self.clone();
-        tokio::spawn(async move {
-            let picked = tokio::task::spawn_blocking(native::pick_json).await.ok().flatten();
-            let result = match picked {
-                Some(path) => Some(jobs.youtube_account.import_config(std::path::Path::new(&path)).await.is_ok()),
-                None => None,
-            };
-            jobs.send(Event::YouTubeOAuthImported(result));
-        })
     }
     pub fn import_guest_playlist(&self) {
         let jobs = self.clone();
@@ -191,6 +165,7 @@ impl Jobs {
     pub fn load(&self, r: Route, id: u64) {
         let j = self.clone();
         let is_ytm = self.is_ytm();
+        let generation = 0;
         if r == Route::Profile && !is_ytm {
             let profile = self.clone();
             tokio::spawn(async move {
@@ -204,7 +179,7 @@ impl Jobs {
                 .await
                 .map_err(|_| tr("Request timed out. Try again."))
                 .and_then(|x| x.map(Arc::new).map_err(|e| if is_ytm { youtube_error(&e.to_string()) } else { friendly(&e.to_string()) }));
-            j.send(Event::Page(r, id, data));
+            j.send(Event::Page(r, id, is_ytm, generation, data));
         });
     }
     pub fn search_more(&self, r: Route, query: String, group: SearchGroup, offset: u64) {
@@ -296,7 +271,7 @@ impl Jobs {
             Route::Search(q) => {
                 Page::Search(load_search(&pf, q).await?)
             }
-            Route::Library(_) if is_ytm => Page::Library(self.youtube_account.library().await?),
+            Route::Library(_) if is_ytm => Page::Library(LibraryV3::default()),
             Route::Library(f) => Page::Library(if f.is_empty() {
                 load_library_v3(&pf, user).await?
             } else {
@@ -328,13 +303,7 @@ impl Jobs {
                     })
                 }
                 _ => {
-                    let pl = match self.youtube_account.playlist(u).await {
-                        Ok(Some(playlist)) => playlist,
-                        Ok(None) => ytm::catalog::load_playlist(&self.ytm, u).await?,
-                        Err(account_error) => {
-                            ytm::catalog::load_playlist(&self.ytm, u).await.map_err(|_| account_error)?
-                        }
-                    };
+                    let pl = ytm::catalog::load_playlist(&self.ytm, u).await?;
                     self.remember_tracks(&pl.tracks);
                     Page::List(pl)
                 }
@@ -378,13 +347,9 @@ impl Jobs {
             Route::Recents(_) if is_ytm => Page::Recent(RecentsPage::default()),
             Route::Recents(n) => Page::Recent(load_recents(&pf, *n, 50).await?),
             Route::Profile | Route::Settings if is_ytm => {
-                Page::Profile(actions::UserProfile {
-                    username: "youtube".into(),
-                    display_name: "YouTube Music".into(),
-                    ..Default::default()
-                })
+                profile_page(actions::UserProfile { display_name: "YouTube Music".into(), ..Default::default() }, "youtube")
             }
-            Route::Profile | Route::Settings => Page::Profile(actions::load_profile(api).await?),
+            Route::Profile | Route::Settings => profile_page(actions::load_profile(api).await?, "spotify"),
             Route::Files => Page::Files(
                 tokio::task::spawn_blocking(local_files::all_tracks)
                     .await
@@ -441,7 +406,7 @@ impl Jobs {
                 let data = tokio::time::timeout(
                     Duration::from_secs(14),
                     j.api
-                        .get_public_bytes(&url, &[("User-Agent", "Spotify/1.3.14.3042")]),
+                        .get_public_image(&url),
                 )
                 .await;
                 let gone = matches!(&data, Ok(Err(SpotifyError::Status { status: 404, .. })));
@@ -455,7 +420,14 @@ impl Jobs {
             };
             let img = tokio::task::spawn_blocking(move || {
                 let data = data?;
-                let img = image::load_from_memory(&data).ok()?;
+                if data.len() > 8 * 1024 * 1024 { return None; }
+                let mut reader = image::ImageReader::new(std::io::Cursor::new(&data)).with_guessed_format().ok()?;
+                let mut limits = image::Limits::default();
+                limits.max_image_width = Some(8192);
+                limits.max_image_height = Some(8192);
+                limits.max_alloc = Some(64 * 1024 * 1024);
+                reader.limits(limits);
+                let img = reader.decode().ok()?;
                 drop(data);
                 let avg = img.thumbnail_exact(1, 1).to_rgb8().get_pixel(0, 0).0;
                 let mut backdrop = img.thumbnail_exact(80, 80).blur(3.2).to_rgba8().into_raw();
@@ -1016,3 +988,37 @@ fn download_error(e: &SpotifyError) -> String {
 pub const VW: u32 = 288;
 pub const VH: u32 = 512;
 pub const FPS: f64 = 20.;
+
+/// Fragments namespace the artwork cache by service and account. HTTP requests never send fragments.
+fn profile_page(mut profile: actions::UserProfile, service: &str) -> Page {
+    use std::hash::{Hash, Hasher};
+    let mut identity = std::collections::hash_map::DefaultHasher::new();
+    (service, &profile.username, &profile.account_id).hash(&mut identity);
+    let namespace = format!("lume-profile-{:016x}", identity.finish());
+    for source in &mut profile.avatar.sources {
+        if let Ok(mut url) = reqwest::Url::parse(&source.url) {
+            url.set_fragment(Some(&namespace));
+            source.url = url.to_string();
+        }
+    }
+    Page::Profile(profile)
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    #[test]
+    fn avatar_cache_is_separate_for_accounts_and_services() {
+        let key = |service: &str, account: &str| {
+            let Page::Profile(profile) = profile_page(actions::UserProfile {
+                username: account.into(), avatar: ImageSet { sources: vec![ImageSource { url: "https://yt3.googleusercontent.com/avatar".into(), ..Default::default() }] }, ..Default::default()
+            },service) else { unreachable!() };
+            profile.avatar.sources[0].url.clone()
+        };
+        assert_ne!(key("youtube","A"),key("youtube","B"));
+        assert_ne!(key("youtube","A"),key("spotify","A"));
+        let mut url=reqwest::Url::parse(&key("youtube","A")).unwrap();
+        url.set_fragment(None);
+        assert_eq!(url.as_str(),"https://yt3.googleusercontent.com/avatar");
+    }
+}

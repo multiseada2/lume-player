@@ -38,7 +38,6 @@ jobs:
         shell: pwsh
         env:
           LUME_DISCORD_CLIENT_ID: ${{ vars.LUME_DISCORD_CLIENT_ID }}
-          LUME_GOOGLE_OAUTH_JSON: ${{ secrets.LUME_GOOGLE_OAUTH_JSON }}
         run: |
           $env:LUME_DESKTOP_VERSION = $env:LUME_RELEASE_TAG.TrimStart('v')
           cargo build --locked --release -p rustify

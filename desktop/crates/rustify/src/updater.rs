@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const CURRENT_VERSION: &str = match option_env!("LUME_DESKTOP_VERSION") {
     Some(version) => version,
-    None => env!("CARGO_PKG_VERSION"),
+    None => "6.0.0-pc.1",
 };
 const RELEASES_API: &str = "https://api.github.com/repos/multiseada2/lume-player/releases?per_page=30";
 const MAX_UPDATE_BYTES: u64 = 400 * 1024 * 1024;
@@ -1540,6 +1540,9 @@ mod tests {
             release("v5.0.4-pc.1", false, true),
         ], "5.0.4-pc.1", |_| asset.into()).unwrap();
         assert_eq!(latest.tag_name, "v5.0.4-pc.2");
+        let next = latest_desktop_release(vec![release("v6.0.0-pc.1", false, true), release("v6.0.1-pc.1", false, false), release("v5.0.5-pc.4", false, true)], "5.0.5-pc.4", |_| asset.into()).unwrap();
+        assert_eq!(next.tag_name, "v6.0.0-pc.1");
+        assert!(latest_desktop_release(vec![release("v5.0.5-pc.4", false, true)], "6.0.0-pc.1", |_| asset.into()).is_none());
     }
 
     #[test]
@@ -1562,12 +1565,14 @@ mod tests {
         assert!(!pending_news(&dir, CURRENT_VERSION));
         fs::remove_dir_all(dir).unwrap();
         assert!(include_str!("../../../RELEASE_NOTES.md")
-            .starts_with(&format!("# Rustify {CURRENT_VERSION}")));
+            .starts_with(&format!("# Lume {CURRENT_VERSION}")));
         assert!((1..=3).contains(&highlights().count()));
     }
 
     #[test]
     fn compares_versions() {
+        assert!(version_newer("v6.0.0-pc.1", "5.0.5-pc.4"));
+        assert!(!version_newer("v5.0.5-pc.4", "6.0.0-pc.1"));
         assert!(version_newer("v0.2.0", "0.1.0"));
         assert!(version_newer("0.2.10", "0.2.9"));
         assert!(!version_newer("v0.2.0", "0.2.0"));

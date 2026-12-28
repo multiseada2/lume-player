@@ -257,7 +257,7 @@ impl Desk {
         let mut channel = |n: u8, v: f32| ctx.animate(Id::new(("page-tint", n)), v, Tuning::SMOOTH);
         let tint = Color::rgb(channel(0, tint.r), channel(1, tint.g), channel(2, tint.b));
         let scrolled = self.v.page_scroll;
-        let (glow_area, glow_color) = self.ambient_glow(ctx, a);
+        let scene = self.ambient_scene(ctx, a);
         // In the background, which is below the page whichever of the two was drawn first.
         let mut p = ctx.background();
         p.fill(a, 8., PANEL.fade(shown));
@@ -282,9 +282,7 @@ impl Desk {
             } else {
                 shade(0., 332., tint, PANEL)
             }
-            if glow_color.a > 0. && shown > 0. {
-                p.image(glow_area, 0., glow, UV, glow_color.fade(0.65 * shown));
-            }
+            crate::ambient::paint(p, &scene, glow, 0.65 * shown);
         })
     }
     fn top_bar(&mut self, ctx: &mut Context, a: Rect, shown: f32) {

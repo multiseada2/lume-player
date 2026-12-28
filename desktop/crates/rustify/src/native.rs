@@ -348,3 +348,15 @@ fn scale(src: &[u8], w: usize, h: usize, pitch: usize, rows: usize) -> Vec<u8> {
     }
     out
 }
+
+/// Honor the Windows accessibility preference as well as the app's setting.
+pub fn system_reduce_motion() -> bool {
+    #[cfg(windows)] {
+        #[link(name = "user32")]
+        unsafe extern "system" { fn SystemParametersInfoW(action: u32, param: u32, out: *mut std::ffi::c_void, flags: u32) -> i32; }
+        let mut enabled: i32 = 1;
+        let ok = unsafe { SystemParametersInfoW(0x1042, 0, (&mut enabled as *mut i32).cast(), 0) };
+        ok != 0 && enabled == 0
+    }
+    #[cfg(not(windows))] { false }
+}

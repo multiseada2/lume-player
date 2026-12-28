@@ -38,6 +38,7 @@ mod session;
 #[cfg(windows)]
 mod setup;
 mod shell;
+mod ambient;
 mod sidebar;
 mod skin;
 #[cfg(test)]
@@ -293,7 +294,6 @@ impl Rustify {
     }
     fn shutdown(&mut self) {
         if let Some(d) = self.desk.as_mut() {
-            d.cancel_youtube_account_task();
             d.save();
             d.player.stop();
             if let Some(r) = &d.presence {
@@ -671,7 +671,7 @@ impl App for Rustify {
         ctx.text.sans_cyrillic = "Spotify Mix UI Cyrillic".into();
         ctx.text.title_cyrillic = "Spotify Mix UI Title Cyrillic".into();
         self.apply_skin(ctx);
-        ctx.theme.reduce_motion = self.stored_reduce;
+        ctx.theme.reduce_motion = self.stored_reduce || native::system_reduce_motion();
         ctx.quality = Quality::Reduced;
         self.css.poll();
         css::apply_to_context(ctx, ACCENT);

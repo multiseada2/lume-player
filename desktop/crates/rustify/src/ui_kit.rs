@@ -1740,7 +1740,7 @@ mod tests {
         let jobs = Jobs {
             api: ApiClient::new(""),
             ytm: rustify_core::YtmClient::new(),
-            youtube_account: Default::default(),
+
             service: Default::default(),
             user: String::new(),
             tx: mpsc::channel().0,
@@ -1796,7 +1796,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_cover_is_loaded_in_full_once_it_is_shown_large() {
-        let jobs = Jobs { api: ApiClient::new(""), ytm: rustify_core::YtmClient::new(), youtube_account: Default::default(), service: Default::default(), user: String::new(), tx: mpsc::channel().0, limit: Arc::new(tokio::sync::Semaphore::new(0)), tracks: Default::default(), show_sort: Default::default() };
+        let jobs = Jobs { api: ApiClient::new(""), ytm: rustify_core::YtmClient::new(),  service: Default::default(), user: String::new(), tx: mpsc::channel().0, limit: Arc::new(tokio::sync::Semaphore::new(0)), tracks: Default::default(), show_sort: Default::default() };
         let (mut ctx, mut art, set) = (Context::new(), Art::default(), listed(&[("b273", Some(640))]));
         let url = set.pick(640).unwrap();
         let (quality, side) = (ArtworkQuality::Default, COVER_PX as f32);

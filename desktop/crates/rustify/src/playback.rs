@@ -792,8 +792,8 @@ impl Desk {
             self.toggle();
         }
         #[cfg(windows)]
-        if let Some(id) = reqwest::Url::parse(&url).ok().as_ref().and_then(crate::youtube_video::video_id) {
-            self.v.youtube_video_id = Some(id);
+        if let Some(destination) = crate::youtube_video::destination(&url) {
+            self.v.youtube_video_id = Some(destination);
             self.go(Route::YouTubeVideos);
             ctx.request_repaint();
             return;

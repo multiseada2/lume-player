@@ -9,13 +9,13 @@ use serde_json::{json, Value};
 use std::fs;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicU8, Ordering},
     Arc,
 };
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DiscordActivity {
     pub details: String,
     pub state: String,
@@ -59,7 +59,7 @@ impl DiscordActivity {
             })
         });
         Self {
-            details: track.title.clone(),
+            details: public.map(|(source, _, _)| format!("{} · {}", source.badge().0, track.title)).unwrap_or_else(|| track.title.clone()),
             state: track.artist_names.trim().to_owned(),
             start_timestamp: Some(start),
             end_timestamp,
@@ -84,7 +84,7 @@ impl DiscordActivity {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
     Spotify,
     YouTube,
@@ -140,15 +140,25 @@ fn public_track(uri: &str) -> Option<(Source, &str, &str)> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresenceStatus { Disconnected, Ready, Accepted, Rejected }
+
 #[derive(Clone)]
 pub struct DiscordPresence {
     tx: Sender<Option<DiscordActivity>>,
-    connected: Arc<AtomicBool>,
+    connected: Arc<AtomicU8>,
 }
 
 impl DiscordPresence {
     pub fn connected(&self) -> bool {
-        self.connected.load(Ordering::Relaxed)
+        matches!(self.status(), PresenceStatus::Ready | PresenceStatus::Accepted)
+    }
+
+    pub fn status(&self) -> PresenceStatus {
+        match self.connected.load(Ordering::Relaxed) {
+            1 => PresenceStatus::Ready, 2 => PresenceStatus::Accepted,
+            3 => PresenceStatus::Rejected, _ => PresenceStatus::Disconnected,
+        }
     }
 
     pub fn set(&self, activity: DiscordActivity) {
@@ -206,14 +216,14 @@ pub fn spawn(application_id: &str) -> Option<DiscordPresence> {
 
 /// Performs only the IPC handshake (for diagnostics / CLI tests).
 pub fn test_handshake(client_id: &str) -> bool {
-    imp::connect_and_handshake(client_id.trim()).is_some()
+    valid_client_id(client_id) && imp::connect_and_handshake(client_id.trim()).is_some()
 }
 
 /// Starts Rich Presence with an explicit client id (used by tests/CLI).
 pub fn spawn_with_client_id(client_id: &str, asset: Option<String>) -> DiscordPresence {
     let (tx, rx) = mpsc::channel::<Option<DiscordActivity>>();
     let client_id = client_id.trim().to_string();
-    let connected = Arc::new(AtomicBool::new(false));
+    let connected = Arc::new(AtomicU8::new(0));
     let status = connected.clone();
     thread::spawn(move || run_loop(client_id, asset, rx, status));
     DiscordPresence { tx, connected }
@@ -285,7 +295,7 @@ fn set_activity_json(
     json!({
         "cmd": "SET_ACTIVITY",
         "args": { "pid": pid, "activity": act },
-        "nonce": format!("rustify-{nonce}")
+        "nonce": format!("lume-{nonce}")
     })
 }
 
@@ -293,101 +303,59 @@ fn run_loop(
     client_id: String,
     asset: Option<String>,
     rx: Receiver<Option<DiscordActivity>>,
-    status: Arc<AtomicBool>,
+    status: Arc<AtomicU8>,
 ) {
     let mut conn: Option<imp::Pipe> = None;
-    let mut pending: Option<Option<DiscordActivity>> = None;
-    let mut nonce = 1u64;
-    let mut last = None;
+    let mut desired: Option<DiscordActivity> = None;
+    let mut dirty = false;
+    let mut nonce = 1;
+    let mut retry = Duration::from_secs(1);
+    let mut next = std::time::Instant::now();
     loop {
-        status.store(conn.is_some(), Ordering::Relaxed);
-        if conn.is_none() {
-            // A disconnected Discord must not leave a retry thread alive after
-            // sign-out or publish stale activity when Discord finally starts.
-            loop {
-                match rx.try_recv() {
-                    Ok(activity) => pending = Some(activity),
-                    Err(mpsc::TryRecvError::Disconnected) => return,
-                    Err(mpsc::TryRecvError::Empty) => break,
-                }
-            }
-            let msg = match pending.take() {
-                Some(m) => Some(m),
-                None => match rx.recv_timeout(Duration::from_secs(2)) {
-                    Ok(m) => Some(m),
-                    Err(mpsc::RecvTimeoutError::Timeout) => None,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                },
-            };
-            if let Some(m) = msg {
-                last = m.clone();
-                if m.is_none() {
-                    continue;
-                }
-                match imp::connect_and_handshake(&client_id) {
-                    Some(pipe) => {
-                        conn = Some(pipe);
-                        if send_activity(
-                            conn.as_mut().unwrap(),
-                            pid(),
-                            m.as_ref(),
-                            asset.as_deref(),
-                            &mut nonce,
-                        )
-                        .is_err()
-                        {
-                            conn = None;
-                            pending = Some(m);
-                            thread::sleep(Duration::from_secs(5));
-                        }
-                    }
-                    None => {
-                        pending = Some(m);
-                        thread::sleep(Duration::from_millis(1000));
-                    }
-                }
-            }
-            continue;
-        }
-        if let Some(m) = pending.take() {
-            if send_activity(
-                conn.as_mut().unwrap(),
-                pid(),
-                m.as_ref(),
-                asset.as_deref(),
-                &mut nonce,
-            )
-            .is_err()
-            {
-                conn = None;
-                pending = Some(m);
-            }
-            continue;
-        }
-        let pipe = conn.as_mut().unwrap();
-        match rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(mut m) => {
-                while let Ok(latest) = rx.try_recv() {
-                    m = latest;
-                }
-                last = m.clone();
-                if send_activity(pipe, pid(), m.as_ref(), asset.as_deref(), &mut nonce).is_err() {
-                    conn = None;
-                    pending = Some(m);
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                if !pipe.is_connected() {
-                    conn = None;
-                    pending = Some(last.clone());
-                } else {
-                    pipe.drain_available();
-                }
+        match rx.recv_timeout(Duration::from_millis(250)) {
+            Ok(mut activity) => {
+                while let Ok(latest) = rx.try_recv() { activity = latest; }
+                desired = activity;
+                dirty = true;
+                if desired.is_none() { next = std::time::Instant::now(); }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = send_activity(pipe, pid(), None, asset.as_deref(), &mut nonce);
+                if let Some(pipe) = conn.as_mut() { let _ = send_activity(pipe, pid(), None, asset.as_deref(), &mut nonce); }
                 return;
             }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if conn.as_mut().is_some_and(|pipe| !pipe.is_connected()) {
+            conn = None;
+            dirty = desired.is_some();
+            status.store(0, Ordering::Relaxed);
+        }
+        if std::time::Instant::now() < next { continue; }
+        if conn.is_none() && desired.is_some() {
+            conn = imp::connect_and_handshake(&client_id);
+            if conn.is_none() {
+                status.store(0, Ordering::Relaxed);
+                next = std::time::Instant::now() + retry;
+                retry = (retry * 2).min(Duration::from_secs(30));
+                continue;
+            }
+            status.store(1, Ordering::Relaxed);
+            retry = Duration::from_secs(1);
+            dirty = true;
+        }
+        if dirty {
+            if let Some(pipe) = conn.as_mut() {
+                match send_activity(pipe, pid(), desired.as_ref(), asset.as_deref(), &mut nonce) {
+                    Ok(_) => status.store(if desired.is_some() { 2 } else { 1 }, Ordering::Relaxed),
+                    Err(SendError::Rejected) => { status.store(3, Ordering::Relaxed); }
+                    Err(SendError::Transport) => { conn = None; status.store(0, Ordering::Relaxed); }
+                }
+                // A rejected activity is not resent forever; wait for a new state.
+                next = std::time::Instant::now() + Duration::from_secs(5);
+            }
+            dirty = conn.is_none() && desired.is_some();
+        } else if let Some(pipe) = conn.as_mut() {
+            pipe.drain_available();
         }
     }
 }
@@ -396,48 +364,59 @@ fn pid() -> u32 {
     std::process::id()
 }
 
+#[derive(Debug)]
+enum SendError { Transport, Rejected }
+
 fn send_activity(
     pipe: &mut imp::Pipe,
     pid: u32,
     activity: Option<&DiscordActivity>,
     asset: Option<&str>,
     nonce: &mut u64,
-) -> Result<Value, ()> {
+) -> Result<Value, SendError> {
     let msg = set_activity_json(pid, activity, asset, *nonce);
-    *nonce = nonce.wrapping_add(1);
-    send_request(pipe, &msg, activity, nonce)
+    try_candidates(msg, asset, nonce, |request| exchange_request(pipe, request))
 }
 
-fn send_request(
-    pipe: &mut imp::Pipe,
-    msg: &Value,
-    activity: Option<&DiscordActivity>,
-    nonce: &mut u64,
-) -> Result<Value, ()> {
-    let data = serde_json::to_vec(msg).map_err(|_| ())?;
-    pipe.write_frame(1, &data).map_err(|_| ())?;
-    // A successful pipe write does not mean Discord accepted the activity.
+/// Each rejection removes only the next optional presentation feature.
+fn fallback(mut msg: Value, stage: usize, asset: Option<&str>) -> Value {
+    let activity = &mut msg["args"]["activity"];
+    if let Some(fields) = activity.as_object_mut() {
+        match stage {
+            1 => { fields.remove("buttons"); fields.remove("details_url");
+                if let Some(assets) = fields.get_mut("assets").and_then(Value::as_object_mut) { assets.remove("large_url"); } }
+            2 => { if let Some(assets) = fields.get_mut("assets").and_then(Value::as_object_mut) {
+                assets.remove("small_image"); assets.remove("small_text");
+            } }
+            3 => { fields.insert("assets".into(), json!({"large_image": asset.unwrap_or(LUME_LOGO)})); }
+            4 => { fields.remove("assets"); }
+            _ => {}
+        }
+    }
+    msg
+}
+
+fn try_candidates(mut msg: Value, asset: Option<&str>, nonce: &mut u64,
+    mut exchange: impl FnMut(&Value) -> Result<Option<Value>, ()>) -> Result<Value, SendError> {
+    let attempts = if msg["args"]["activity"].is_null() { 1 } else { 5 };
+    for stage in 0..attempts {
+        msg = fallback(msg, stage, asset);
+        msg["nonce"] = json!(format!("lume-{}", *nonce));
+        *nonce = nonce.wrapping_add(1);
+        if let Some(reply) = exchange(&msg).map_err(|_| SendError::Transport)? { return Ok(reply); }
+    }
+    Err(SendError::Rejected)
+}
+
+fn exchange_request(pipe: &mut imp::Pipe, msg: &Value) -> Result<Option<Value>, ()> {
+    pipe.write_frame(1, &serde_json::to_vec(msg).map_err(|_| ())?)?;
     for _ in 0..5 {
         let (op, bytes) = pipe.read_frame(Duration::from_secs(2)).ok_or(())?;
         match op {
             3 => pipe.write_frame(4, &bytes)?,
             1 => {
                 let v: Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
-                if let Some(ok) = accepted(&v, msg) {
-                    if !ok && activity.is_some() && msg["args"]["activity"].get("assets").is_some() {
-                        // Older clients may reject external artwork or links.
-                        let mut minimal = msg.clone();
-                        minimal["nonce"] = json!(nonce.to_string());
-                        *nonce = nonce.wrapping_add(1);
-                        if let Some(fields) = minimal["args"]["activity"].as_object_mut() {
-                            fields.remove("assets");
-                            fields.remove("buttons");
-                            fields.remove("details_url");
-                        }
-                        return send_request(pipe, &minimal, activity, nonce);
-                    }
-                    return if ok { Ok(v) } else { Err(()) };
-                }
+                if let Some(ok) = accepted(&v, msg) { return Ok(ok.then_some(v)); }
             }
             _ => return Err(()),
         }
@@ -743,30 +722,23 @@ mod imp {
             if self.stream.set_nonblocking(true).is_err() {
                 return false;
             }
+            use std::os::fd::AsRawFd;
             let mut probe = [0u8; 1];
-            let alive = match self.stream.read(&mut probe) {
-                Ok(0) => false,
-                Ok(_) => true,
-                Err(e) if e.kind() == ErrorKind::WouldBlock => true,
-                Err(_) => false,
-            };
+            let read = unsafe { libc::recv(self.stream.as_raw_fd(), probe.as_mut_ptr().cast(), 1, libc::MSG_PEEK) };
+            let alive = read > 0 || (read < 0 && std::io::Error::last_os_error().kind() == ErrorKind::WouldBlock);
             let _ = self.stream.set_nonblocking(false);
             alive
         }
 
         pub fn drain_available(&mut self) {
-            if self.stream.set_nonblocking(true).is_err() {
-                return;
+            use std::os::fd::AsRawFd;
+            let mut header = [0u8; 8];
+            let read = unsafe { libc::recv(self.stream.as_raw_fd(), header.as_mut_ptr().cast(), 8, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+            if read < 8 { return; }
+            if let Some((3, payload)) = self.read_frame(Duration::from_secs(2)) {
+                let _ = self.write_frame(4, &payload);
             }
-            let mut buf = [0u8; 2048];
-            loop {
-                match self.stream.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(_) => continue,
-                    Err(_) => break,
-                }
-            }
-            let _ = self.stream.set_nonblocking(false);
+
         }
     }
 
@@ -853,6 +825,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fallbacks_keep_cover_until_last_resort_and_stop_on_acceptance() {
+        let activity = DiscordActivity::for_track(&Track { uri: "ytm:track:a1_b2-c3d4e".into(), title: "Example".into(), ..Default::default() }, 0, 120000);
+        for accepted_at in 0..5 {
+            let mut requests = Vec::new();
+            let result = try_candidates(set_activity_json(1, Some(&activity), None, 0), None, &mut 0, |request| {
+                requests.push(request.clone());
+                Ok((requests.len() == accepted_at + 1).then(|| json!({"ok":true})))
+            });
+            assert!(result.is_ok());
+            assert_eq!(requests.len(), accepted_at + 1);
+            for (stage, request) in requests.iter().enumerate() {
+                let a=&request["args"]["activity"];
+                assert_eq!(a["details"], "YouTube Music · Example");
+                if stage >= 1 { assert!(a.get("buttons").is_none()); assert!(a.get("details_url").is_none()); }
+                if stage >= 2 { assert!(a["assets"].get("small_image").is_none()); }
+                if stage < 3 { assert_eq!(a["assets"]["large_image"], activity.cover.as_deref().unwrap()); }
+                if stage == 3 { assert_eq!(a["assets"]["large_image"], LUME_LOGO); }
+                if stage == 4 { assert!(a.get("assets").is_none()); }
+            }
+        }
+        let mut attempts=0;
+        assert!(try_candidates(set_activity_json(1,Some(&activity),None,0),None,&mut 0, |_|{ attempts+=1; Ok(None) }).is_err());
+        assert_eq!(attempts,5);
+        attempts=0;
+        assert!(try_candidates(set_activity_json(1,Some(&activity),None,0),None,&mut 0, |_|{ attempts+=1; Err(()) }).is_err());
+        assert_eq!(attempts,1);
+    }
+
+    #[test]
     fn validates_client_id() {
         assert!(valid_client_id("302050872383242240"));
         assert!(valid_client_id("123456789012345678"));
@@ -884,14 +885,14 @@ mod tests {
         let payload = set_activity_json(42, Some(&act), None, 7);
         assert_eq!(payload["cmd"], "SET_ACTIVITY");
         assert_eq!(payload["args"]["pid"], 42);
-        assert_eq!(payload["nonce"], "rustify-7");
+        assert_eq!(payload["nonce"], "lume-7");
         assert_eq!(
-            accepted(&json!({"cmd":"SET_ACTIVITY","nonce":"rustify-7"}), &payload),
+            accepted(&json!({"cmd":"SET_ACTIVITY","nonce":"lume-7"}), &payload),
             Some(true)
         );
         assert_eq!(
             accepted(
-                &json!({"cmd":"SET_ACTIVITY","evt":"ERROR","nonce":"rustify-7"}),
+                &json!({"cmd":"SET_ACTIVITY","evt":"ERROR","nonce":"lume-7"}),
                 &payload
             ),
             Some(false)

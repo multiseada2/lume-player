@@ -508,6 +508,12 @@ pub enum AmbientMotion {
     Pulse,
     Orbit,
     Wave,
+    Aurora,
+    LiquidInk,
+    Prism,
+    Constellation,
+    Vinyl,
+    LiveSpectrum,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -523,6 +529,8 @@ pub struct GuestPlaylist {
     pub name: String,
     pub tracks: Vec<Track>,
 }
+
+fn ambient_balanced() -> u8 { 1 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -541,11 +549,19 @@ pub struct Extras {
     pub youtube_favorites: Vec<Track>,
     pub youtube_playlists: Vec<GuestPlaylist>,
     pub discord: bool,
+    pub discord_private: bool,
     pub discord_application_id: String,
     pub discord_migrated: bool,
     pub canvas: bool,
     pub reduce: bool,
     pub ambient_motion: AmbientMotion,
+    #[serde(default = "ambient_balanced")]
+    pub ambient_intensity: u8,
+    #[serde(default = "ambient_balanced")]
+    pub ambient_speed: u8,
+    #[serde(default = "ambient_balanced")]
+    pub ambient_quality: u8,
+    pub ambient_random: bool,
     /// The library is folded to covers.
     pub compact: bool,
     pub library_view: LibraryView,
@@ -854,8 +870,9 @@ pub struct View {
     pub credits: Option<credits::Modal>,
     pub logout: bool,
     pub login_spotify: bool,
-    pub youtube_signed_in: bool,
-    pub youtube_account_task: Option<tokio::task::JoinHandle<()>>,
+    pub ambient: crate::ambient::AmbientState,
+    pub discord_test: Option<std::sync::mpsc::Receiver<bool>>,
+    pub discord_test_result: Option<&'static str>,
     pub discord_id_draft: Option<String>,
     pub proxy: proxy::Form,
     /// The proxy changed, so the session has to be built again.
@@ -871,6 +888,8 @@ pub struct View {
     pub saved_at: f64,
     pub snapshot_ready: bool,
     pub last_presence: Option<(String, Option<i64>, u64)>,
+    pub last_presence_metadata: String,
+    pub discord_suppressed_track: Option<String>,
     pub pending_play: Option<Route>,
     pub restore: Option<Route>,
     pub started: bool,
@@ -1048,7 +1067,13 @@ pub enum SleepTimer {
 }
 
 pub fn youtube_error(error: &str) -> &'static str {
-    if error.contains("LOGIN_REQUIRED") || error.contains("http status 401") {
+    if error.contains("no access token") { tr("YouTube session expired. Sign in again to access your account.")
+    } else if error.contains("request limit reached") { tr("YouTube request limit reached. Try again later.")
+    } else if error.contains("no YouTube channel") { tr("This Google account has no YouTube channel.")
+    } else if error.contains("canceled") { tr("YouTube sign-in was canceled.")
+    } else if error.contains("timed out") { tr("YouTube sign-in timed out. Try again.")
+    } else if error.contains("not configured") { tr("Google sign-in unavailable in this version")
+    } else if error.contains("LOGIN_REQUIRED") || error.contains("http status 401") {
         tr("YouTube requires sign-in for this item.")
     } else if error.contains("http status 403") || error.contains("UNPLAYABLE") {
         tr("YouTube declined playback. Try another track or open the video in YouTube.")
@@ -1243,6 +1268,18 @@ pub fn recent_item_from_track(t: &Track) -> RecentItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ambient_preferences_migrate_without_losing_existing_service_data() {
+        let mut prefs: Extras = serde_json::from_str(r#"{"ambient_motion":"Orbit","youtube_favorites":[],"discord":false}"#).unwrap();
+        assert_eq!(prefs.ambient_motion, AmbientMotion::Orbit);
+        assert_eq!(prefs.ambient_intensity, 1);
+        prefs.ambient_motion = AmbientMotion::Aurora;
+        prefs.ambient_random = true;
+        let restored: Extras = serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+        assert_eq!(restored.ambient_motion, AmbientMotion::Aurora);
+        assert!(restored.ambient_random);
+        assert!(!restored.discord);
+    }
     #[test]
     fn a_place_stays_at_its_item_through_widths() {
         let list = Some((ListKind::Cards, 57.));

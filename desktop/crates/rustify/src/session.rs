@@ -325,7 +325,6 @@ impl Desk {
         let jobs = Jobs {
             api,
             ytm: rustify_core::YtmClient::new(),
-            youtube_account: Default::default(),
             service: Arc::new(std::sync::atomic::AtomicU8::new(extra.service.code())),
             user: account.clone(),
             tx,
@@ -435,7 +434,6 @@ impl Desk {
             lab: Default::default(),
         };
         d.v.connect = d.connect.snapshot();
-        d.v.youtube_signed_in = d.jobs.youtube_account.initially_connected();
         if language_first || discord_migrated || new_id || search_history_migrated || !spotify_authed {
             d.save();
         }
@@ -660,15 +658,9 @@ impl Desk {
         }
         user_data::save_preferences(p);
     }
-    pub fn cancel_youtube_account_task(&mut self) {
-        if let Some(task) = self.v.youtube_account_task.take() {
-            task.abort();
-        }
-    }
     pub fn shutdown(&mut self, ctx: &mut Context) {
         // Signing out stops playback but keeps the listening position for the
         // same account, just like closing and reopening the app.
-        self.cancel_youtube_account_task();
         self.save();
         self.connect.close();
         self.player.stop();
@@ -1493,18 +1485,21 @@ impl Desk {
             old.clear();
         }
         self.v.last_presence = None;
-        if self.extra.discord && !cfg!(test) {
+        if self.extra.discord && !self.extra.discord_private && !cfg!(test) {
             self.presence = discord::spawn(&self.extra.discord_application_id);
         }
     }
     pub fn sync_discord(&mut self) {
-        if !self.extra.discord {
+        if !self.extra.discord || self.extra.discord_private {
+            if self.v.last_presence.take().is_some() { if let Some(p) = &self.presence { p.clear(); } }
             return;
         }
         let Some(p) = &self.presence else { return };
         let a = if self.is_ytm() { &self.local } else { &self.audio };
+        if self.v.discord_suppressed_track.as_deref() != a.now_playing.as_ref().map(|t| t.uri.as_str()) { self.v.discord_suppressed_track = None; }
         let track = a.now_playing.as_ref().filter(|track| {
-            track.narration.is_none()
+            self.v.discord_suppressed_track.as_deref() != Some(track.uri.as_str())
+                && track.narration.is_none()
                 && (!self.is_ytm() || !track.uri.starts_with("spotify:track:"))
                 && (a.playing || (a.paused && self.v.last_presence.as_ref()
                     .is_some_and(|(uri, _, _)| uri == &track.uri)))
@@ -1522,7 +1517,8 @@ impl Desk {
             } else {
                 t.duration_ms
             };
-            if self
+            let metadata = format!("{}|{}|{:?}", t.title, t.artist_names, t.art);
+            if self.v.last_presence_metadata == metadata && self
                 .v
                 .last_presence
                 .as_ref()
@@ -1535,6 +1531,7 @@ impl Desk {
             {
                 return;
             }
+            self.v.last_presence_metadata = metadata;
             self.v.last_presence = Some((t.uri.clone(), stamp, duration));
             let activity = discord::DiscordActivity::for_track(t, a.position_ms, duration);
             p.set(if a.paused { activity.paused() } else { activity });
@@ -1848,16 +1845,7 @@ impl Desk {
         } else {
             Quality::Reduced
         };
-        ctx.theme.reduce_motion = self.extra.reduce;
-        if self.is_ytm() && self.v.youtube_signed_in && self.v.youtube_account_task.is_none()
-            && self.jobs.youtube_account.session_is_absent()
-        {
-            self.v.youtube_signed_in = false;
-            self.pages.retain(|route, _| !matches!(route, Route::Library(_)));
-            self.v.found = Default::default();
-            self.reload(Route::library());
-            ctx.toast(Some(Icon::Warning), tr("YouTube session expired. Sign in again to access your account."));
-        }
+        ctx.theme.reduce_motion = self.extra.reduce || native::system_reduce_motion();
         for _ in 0..10 {
             let Ok(evt) = self.rx.try_recv() else { break };
             match evt {
@@ -1876,46 +1864,6 @@ impl Desk {
                     } else {
                         tr("Could not export the local playlist.")
                     });
-                }
-                Event::YouTubeOAuthImported(result) => {
-                    self.v.youtube_account_task = None;
-                    if let Some(succeeded) = result {
-                        let message = if succeeded {
-                            if self.is_ytm() {
-                                self.v.youtube_account_task = Some(self.jobs.youtube_sign_in(true));
-                            }
-                            tr("OAuth configuration imported.")
-                        } else {
-                            tr("Choose a valid Google Desktop OAuth JSON file.")
-                        };
-                        ctx.toast((!succeeded).then_some(Icon::Warning), message);
-                    }
-                }
-                Event::YouTubeAuthorization(url) if self.v.youtube_account_task.is_some() => {
-                    ctx.host_commands.push(HostCommand::OpenUrl(url));
-                }
-                Event::YouTubeAuthorization(_) => {}
-                Event::YouTubeAccount { signing_in, succeeded } => {
-                    self.v.youtube_account_task = None;
-                    if succeeded {
-                        self.v.youtube_signed_in = signing_in;
-                        let from_youtube = |r: &Route| matches!(r, Route::Library(_))
-                            || rustify_core::ytm::is_ytm_uri(r.uri());
-                        if self.is_ytm() {
-                            self.pages.retain(|r, _| !from_youtube(r));
-                            self.loading.retain(|r, _| !from_youtube(r));
-                            self.errors.retain(|r, _| !from_youtube(r));
-                            self.v.found = Default::default();
-                            self.reload(Route::library());
-                            if !signing_in && rustify_core::ytm::is_ytm_uri(self.route.uri()) {
-                                self.go(Route::library());
-                            }
-                        } else if let Some(pages) = self.service_pages.get_mut(&MusicService::YouTubeMusic) {
-                            pages.retain(|r, _| !from_youtube(r));
-                        }
-                    } else {
-                        ctx.toast(Some(Icon::Warning), tr("Couldn’t update the YouTube account. Try again."));
-                    }
                 }
                 Event::Account(plan, market) => {
                     self.v.plan = plan;
@@ -1959,8 +1907,8 @@ impl Desk {
                     }
                     ctx.request_repaint();
                 }
-                Event::Page(r, id, result) => {
-                    if self.loading.get(&r) != Some(&id) {
+                Event::Page(r, id, youtube, generation, result) => {
+                    if !accept_page_reply(self.loading.get(&r).copied(), id, self.is_ytm(), youtube, 0, generation) {
                         continue;
                     }
                     self.loading.remove(&r);
@@ -1982,7 +1930,7 @@ impl Desk {
                             }
                             if let Page::Profile(user) = p.as_ref() {
                                 self.art.preload_avatar(ctx, &self.jobs, &user.avatar, self.extra.artwork);
-                                if self.jobs.user != user.username && !user.username.is_empty() {
+                                if !self.is_ytm() && self.jobs.user != user.username && !user.username.is_empty() {
                                     self.jobs.user = user.username.clone();
                                     self.reload(Route::library())
                                 }
@@ -2414,6 +2362,10 @@ impl Desk {
             w.set_fullscreen(self.v.fullscreen.then_some(Fullscreen::Borderless(None)))
         }
     }
+}
+
+fn accept_page_reply(expected: Option<u64>, incoming: u64, youtube: bool, reply_youtube: bool, generation: u64, reply_generation: u64) -> bool {
+    expected == Some(incoming) && youtube == reply_youtube && (!youtube || generation == reply_generation)
 }
 
 #[cfg(test)]

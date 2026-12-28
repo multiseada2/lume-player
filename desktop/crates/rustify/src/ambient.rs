@@ -1,0 +1,332 @@
+//! Bounded decorative scenes shared by both desktop themes. No audio capture.
+use super::*;
+use rust_glass::paint::{ImageId, Painter};
+use rustify_player::Spectrum;
+
+pub const MODES: [AmbientMotion; 11] = [
+    AmbientMotion::Still,
+    AmbientMotion::Drift,
+    AmbientMotion::Pulse,
+    AmbientMotion::Orbit,
+    AmbientMotion::Wave,
+    AmbientMotion::Aurora,
+    AmbientMotion::LiquidInk,
+    AmbientMotion::Prism,
+    AmbientMotion::Constellation,
+    AmbientMotion::Vinyl,
+    AmbientMotion::LiveSpectrum,
+];
+pub fn names() -> [&'static str; 11] {
+    [
+        tr("Still"),
+        tr("Drift"),
+        tr("Pulse"),
+        tr("Orbit"),
+        tr("Wave"),
+        tr("Aurora"),
+        tr("Liquid ink"),
+        tr("Prism"),
+        tr("Constellation"),
+        tr("Vinyl"),
+        tr("Live spectrum"),
+    ]
+}
+#[derive(Default)]
+pub struct AmbientState {
+    seconds: f32,
+    track: String,
+    mode: usize,
+    spectrum: Option<Spectrum>,
+    levels: [f32; 3],
+    sampled: f64,
+}
+pub enum Layer {
+    Glow(Rect, Color),
+    Line(Vec2, Vec2, f32, Color),
+}
+pub fn paint(p: &mut Painter<'_>, scene: &[Layer], glow: ImageId, opacity: f32) {
+    for layer in scene {
+        match *layer {
+            Layer::Glow(rect, color) => p.image(rect, 0., glow, UV, color.fade(opacity)),
+            Layer::Line(a, b, width, color) => p.line(a, b, width, color.fade(opacity)),
+        }
+    }
+}
+fn next_mode(previous: usize, seed: u64) -> usize {
+    let candidate = 1 + seed as usize % (MODES.len() - 1);
+    if candidate == previous {
+        1 + candidate % (MODES.len() - 1)
+    } else {
+        candidate
+    }
+}
+impl Desk {
+    pub fn ambient_scene(&mut self, ctx: &mut Context, area: Rect) -> Vec<Layer> {
+        if self.extra.plain {
+            return Vec::new();
+        }
+        let a = if self.is_ytm() {
+            &self.local
+        } else {
+            &self.audio
+        };
+        let track = a.now_playing.as_ref().map(|t| t.uri.as_str()).unwrap_or("");
+        let state = &mut self.v.ambient;
+        if state.track != track {
+            state.track = track.into();
+            let seed = track
+                .bytes()
+                .fold(ctx.frame, |s, b| s.wrapping_mul(31).wrapping_add(b as u64));
+            state.mode = next_mode(state.mode, seed);
+            state.levels = [0.; 3];
+        }
+        let mode = if self.extra.reduce || ctx.theme.reduce_motion || self.extra.eco {
+            AmbientMotion::Still
+        } else if self.extra.ambient_random {
+            MODES[state.mode]
+        } else {
+            self.extra.ambient_motion
+        };
+        let moving =
+            mode != AmbientMotion::Still && (a.is_playing() || self.route == Route::Settings);
+        if moving {
+            state.seconds +=
+                ctx.dt.min(1. / 24.) * [0.35, 0.65, 1.][self.extra.ambient_speed.min(2) as usize];
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+        if mode == AmbientMotion::LiveSpectrum && moving && ctx.time - state.sampled >= 0.033 {
+            state.spectrum.get_or_insert_with(Default::default).read(
+                self.player.equalizer(),
+                &[30., 250., 4000., 16000.],
+                &mut state.levels,
+            );
+            state.sampled = ctx.time;
+        }
+        let live = a.is_playing() && (self.is_ytm() || self.remote_target().is_none());
+        let state = &self.v.ambient;
+        scene(
+            mode,
+            area,
+            state.seconds,
+            accent_color(),
+            self.extra.ambient_intensity,
+            self.extra.ambient_quality,
+            if live { state.levels } else { [0.12; 3] },
+        )
+    }
+}
+fn scene(
+    mode: AmbientMotion,
+    area: Rect,
+    time: f32,
+    color: Color,
+    intensity: u8,
+    quality: u8,
+    levels: [f32; 3],
+) -> Vec<Layer> {
+    let mut out = Vec::with_capacity(96);
+    let gain = [0.14, 0.25, 0.38][intensity.min(2) as usize];
+    let (h, s, v) = color.to_hsv();
+    let colors = [
+        color,
+        Color::from_hsv((h + 0.045) % 1., s, v),
+        Color::from_hsv((h + 0.93) % 1., s, v),
+    ];
+    let point = |x, y| area.min + vec2(x * area.width(), y * area.height());
+    let mut glow = |x, y, w, h, c: Color, alpha| {
+        out.push(Layer::Glow(
+            Rect::from_center_size(point(x, y), vec2(w * area.width(), h * area.height())),
+            c.fade(gain * alpha),
+        ))
+    };
+    match mode {
+        AmbientMotion::Still => glow(0.6, 0.3, 1.4, 1.4, color, 0.8),
+        AmbientMotion::Drift => glow(0.5 + time.sin() * 0.35, 0.3, 1.1, 1.3, color, 1.),
+        AmbientMotion::Pulse => {
+            let wave = (time * 1.3).sin() * 0.1;
+            glow(0.5, 0.3, 1.2 + wave, 1.2 + wave, color, 0.8 + wave);
+        }
+        AmbientMotion::Orbit => glow(
+            0.5 + time.cos() * 0.3,
+            0.5 + time.sin() * 0.3,
+            0.9,
+            1.1,
+            color,
+            1.,
+        ),
+        AmbientMotion::Wave => glow(0.5 + time.sin() * 0.35, 0.5, 0.5, 1.8, color, 1.),
+        AmbientMotion::Aurora => {
+            for i in 0..(3 + quality.min(2)) {
+                let n = i as f32;
+                for j in 0..5 {
+                    let x = j as f32 / 4.;
+                    glow(
+                        x,
+                        0.28 + (x * 3. + time * 0.5 + n).sin() * 0.18 + n * 0.12,
+                        0.65,
+                        0.22,
+                        colors[i as usize % 3],
+                        0.48,
+                    );
+                }
+            }
+        }
+        AmbientMotion::LiquidInk => {
+            for i in 0..(2 + quality.min(2)) {
+                let n = i as f32;
+                glow(
+                    0.5 + (time * 0.35 + n * 2.).cos() * 0.32,
+                    0.5 + (time * 0.28 + n * 1.6).sin() * 0.3,
+                    0.6 + (time * 0.3 + n).sin() * 0.12,
+                    0.8,
+                    colors[i as usize % 3],
+                    0.85,
+                );
+            }
+        }
+        AmbientMotion::Constellation => {
+            for i in 0..(12 + quality.min(2) * 8) {
+                let n = i as f32;
+                let depth = 0.4 + (n * 2.7).sin().abs() * 0.6;
+                glow(
+                    (n * 0.618 + time * 0.003 * depth).fract(),
+                    (n * 0.414 + time * 0.002 * depth).fract(),
+                    0.008 + depth * 0.012,
+                    0.015 + depth * 0.02,
+                    colors[i as usize % 3],
+                    1.5,
+                );
+            }
+        }
+        AmbientMotion::Prism => {
+            for i in 0..(3 + quality.min(2)) {
+                let n = i as f32;
+                let x = 0.06 + (time * 0.1 + n).sin() * 0.04;
+                out.push(Layer::Line(
+                    point(x, 0.),
+                    point(x + 0.18, 1.),
+                    2. + n,
+                    colors[i as usize % 3].fade(gain * 0.5),
+                ));
+                out.push(Layer::Line(
+                    point(1. - x, 0.),
+                    point(0.8 - x, 1.),
+                    1. + n,
+                    colors[i as usize % 3].fade(gain * 0.5),
+                ));
+            }
+        }
+        AmbientMotion::Vinyl => {
+            let center = point(0.75, 0.55);
+            let unit = area.width().min(area.height());
+            for ring in 0..(4 + quality.min(2) * 2) {
+                let radius = unit * (0.17 + ring as f32 * 0.025);
+                for segment in 0..24 {
+                    let angle = segment as f32 * std::f32::consts::TAU / 32. + time * 0.08;
+                    let p = |a: f32| center + vec2(a.cos(), a.sin()) * radius;
+                    out.push(Layer::Line(
+                        p(angle),
+                        p(angle + 0.17),
+                        1.,
+                        color.fade(gain * 0.45),
+                    ));
+                }
+            }
+        }
+        AmbientMotion::LiveSpectrum => {
+            for band in 0..3 {
+                let amp = 0.025 + levels[band].clamp(0., 1.) * 0.12;
+                for i in 0..32 {
+                    let x = i as f32 / 32.;
+                    let y = |x: f32| {
+                        0.62 + band as f32 * 0.05 + (x * 7. + time + band as f32).sin() * amp
+                    };
+                    out.push(Layer::Line(
+                        point(x, y(x)),
+                        point(x + 1. / 32., y(x + 1. / 32.)),
+                        1.5 + levels[2] * 2.,
+                        colors[band].fade(gain),
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+pub fn previews(desk: &mut Desk, ui: &mut Ui) {
+    let names = names();
+    for (index, mode) in MODES.iter().copied().enumerate() {
+        let a = row(ui, 42.);
+        if !a.intersects(&ui.clip) {
+            continue;
+        }
+        let (response, _) = hit(ui, ("ambient-preview", index), a, names[index]);
+        let active = (response.hovered || response.focused)
+            && !ui.ctx.theme.reduce_motion
+            && !desk.extra.reduce
+            && !desk.extra.eco;
+        let time = if active { ui.ctx.time as f32 * 0.4 } else { 1. };
+        if active {
+            ui.ctx.request_repaint_after(Duration::from_millis(33));
+        }
+        let thumb = sub(a, 0., 2., 80., 36.);
+        ui.painter().fill(thumb, 6., Color::hex(0x16151c));
+        // Thumbnails use vector strokes and tiny points; no extra textures or tasks.
+        let shapes = scene(mode, thumb, time, accent_color(), 2, 0, [0.2; 3]);
+        for shape in shapes {
+            match shape {
+                Layer::Line(a, b, w, c) => ui.painter().line(a, b, w.min(1.), c),
+                Layer::Glow(rect, c) => ui.painter().fill(
+                    Rect::from_center_size(rect.center(), rect.size() * 0.15),
+                    Corner::Capsule,
+                    c,
+                ),
+            }
+        }
+        let button = sub(a, 90., 2., (a.width() - 90.).max(20.), 36.);
+        if pill(
+            ui,
+            ("ambient-select", index),
+            button,
+            names[index],
+            None,
+            desk.extra.ambient_motion == mode,
+        ) || response.clicked()
+        {
+            desk.extra.ambient_motion = mode;
+            desk.save();
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn random_never_repeats_and_stays_in_bounds() {
+        for previous in 0..MODES.len() {
+            for seed in 0..100 {
+                let next = next_mode(previous, seed);
+                assert_ne!(next, previous);
+                assert!(next > 0 && next < MODES.len());
+            }
+        }
+    }
+    #[test]
+    fn scenes_are_bounded_at_all_qualities() {
+        for mode in MODES {
+            for quality in 0..=2 {
+                let layers = scene(
+                    mode,
+                    Rect::from_min_size(vec2(0., 0.), vec2(800., 600.)),
+                    500.,
+                    Color::WHITE,
+                    2,
+                    quality,
+                    [1.; 3],
+                );
+                assert!(!layers.is_empty());
+                assert!(layers.len() <= 192);
+            }
+        }
+    }
+}

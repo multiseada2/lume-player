@@ -576,7 +576,9 @@ impl Desk {
                 item_title(&t.uri, &t.title)
             }
         });
-        let l = clamp(ui, name, if w < 360. { 22. } else { 28. }, Weight::Bold, w - 48., 2);
+        let clip = cfg!(windows) && song.as_ref().is_some_and(|track| track.youtube_clip_url().is_some());
+        let title_width = w - if clip { 86. } else { 48. };
+        let l = clamp(ui, name, if w < 360. { 22. } else { 28. }, Weight::Bold, title_width, 2);
         // The title grows upwards, so everything under it stays put.
         ui.painter().text(vec2(a.left(), (a.top() + 72. - l.size.y).round()), &l, WHITE);
         let low = sub(a, 0., 76., w, 24.);
@@ -600,6 +602,10 @@ impl Desk {
                 && self.v.menu.is_none()
             {
                 self.song_menu(ui.ctx)
+            }
+            if clip && icon(ui, "stage-sync-clip", sub(a, w - 76., 36., 36., 38.),
+                Icon::Photo, tr("Sync music video"), false) {
+                ui.ctx.set(Id::new("sync-youtube-clip"), Some(t.uri.clone()));
             }
             self.heart(ui, "stage-like", sub(a, w - 38., 36., 38., 38.), t, 1.)
         } else {

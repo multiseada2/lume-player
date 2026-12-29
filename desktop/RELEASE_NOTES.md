@@ -1,13 +1,13 @@
-# Lume 6.0.0-pc.1
+# Lume 6.1.0-pc.1
 
-Candidata local para revisão. Esta versão ainda não foi publicada nem validada no Windows.
+LUME 6.1 para Windows x64.
 
 ## What’s new
 
-- **Conta e perfil:** foto do canal do YouTube, proteção contra respostas atrasadas entre contas e saída local mesmo sem rede. O login Google depende da configuração oficial do mantenedor; o modo visitante continua disponível.
-- **Discord:** serviço no título, atualização de metadados e capa, diagnóstico e tentativas graduais de compatibilidade. A aplicação Lume precisa estar cadastrada no Discord.
-- **Aparência:** seis fundos adicionais nos dois temas, prévias, ajustes de intensidade, velocidade e qualidade, seleção por faixa e respeito à preferência de reduzir movimento.
+- **Conta Google e YouTube** — melhorias nos redirecionamentos de login, seleção de canais, playlists e pesquisa de vídeos em janela própria do Lume.
+- **Reprodução e aparência** — crossfade configurável, playlists locais, GIF e WebP animados fornecidos pelos serviços, novos fundos e transições de letras.
+- **Atualizações** — consulta automática ao GitHub, opção de atualizar ou adiar, instalador e pacote portátil com verificação SHA-256.
 
 ## Validação
 
-Consulte `docs/lume/TESTES-DESKTOP-6.0.0.md` e `docs/lume/AUDITORIA-DESKTOP-6.0.0.md` antes de distribuir.
+A compilação Windows usa o GitHub Actions. Login real, reprodução em todos os tipos de conta e comportamento em cada PC ainda dependem de validação. Os binários não possuem assinatura Authenticode de produção.

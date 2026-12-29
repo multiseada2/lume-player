@@ -1130,7 +1130,10 @@ fn url_hash(url: &str) -> u64 {
 }
 /// Every address a picture may be loaded under.
 fn urls(art: &ImageSet) -> impl Iterator<Item = Cow<'_, str>> {
-    art.sources.iter().map(|s| Cow::Borrowed(s.url.as_str())).chain(art.best_url().map(Cow::Owned))
+    art.sources.iter().map(|s| Cow::Borrowed(s.url.as_str()))
+        .chain(art.best_url().map(Cow::Owned))
+        .chain(art.youtube_cover_url(1280).map(Cow::Owned))
+        .chain(art.youtube_cover_url(768).map(Cow::Owned))
 }
 impl Art {
     /// The file for a cover whose longer side is `side` points.
@@ -1142,6 +1145,18 @@ impl Art {
             ((px * 1.3).clamp(128., 1280.) as u32).div_ceil(128) * 128
         };
         if requested >= 256 && quality != ArtworkQuality::Low {
+            if let Some(full) = art.youtube_cover_url(1280) {
+                if self.images.contains_key(&full) || self.pending.contains(&full) {
+                    return Some(full);
+                }
+            }
+            if requested <= 768 {
+                if let Some(prefetched) = art.youtube_cover_url(768) {
+                    if self.images.contains_key(&prefetched) || self.pending.contains(&prefetched) {
+                        return Some(prefetched);
+                    }
+                }
+            }
             let listed = art.sources.iter().filter_map(|s| s.width.or(s.height)).max().unwrap_or(0);
             if listed < requested {
                 if let Some(url) = art.youtube_cover_url(requested).filter(|url|
@@ -1177,6 +1192,19 @@ impl Art {
         let url = self.source(art, 30., ctx.pixels_per_point, quality, ctx.time);
         if let Some(url) = url.filter(|url| self.reserve(url, ctx.time, true)) {
             jobs.image(url, true, false);
+        }
+    }
+
+    pub fn preload_youtube_cover(&mut self, ctx: &Context, jobs: &Jobs, art: &ImageSet, quality: ArtworkQuality) {
+        if quality == ArtworkQuality::Low {
+            return;
+        }
+        let full = quality == ArtworkQuality::Highest;
+        let pixels = if full { 1280 } else { 768 };
+        let url = art.youtube_cover_url(pixels).or_else(|| art.pick(pixels));
+        if let Some(url) = url.filter(|url| self.reserve(url, ctx.time, true)) {
+            if full { self.full.insert(url.clone()); }
+            jobs.priority_cover(url, full);
         }
     }
 

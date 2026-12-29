@@ -539,6 +539,18 @@ impl Desk {
     pub fn now_art(&mut self, ui: &mut Ui, a: Rect) {
         let youtube_animation = self.extra.youtube_animated_covers
             && !self.extra.reduce && !self.extra.eco && !ui.ctx.theme.reduce_motion;
+        let square = rustify_core::ytm::is_ytm_uri(&self.movie.uri);
+        let movie_enabled = if square { youtube_animation } else { self.extra.canvas };
+        let video = movie_enabled && !self.movie.frames.is_empty()
+            && self.audio.now_playing.as_ref().is_some_and(|t| t.uri == self.movie.uri);
+        if video {
+            let clip = if square { a } else {
+                Rect::from_center_size(a.center(), vec2(a.height() * worker::VW as f32 / worker::VH as f32, a.height()))
+            };
+            ui.painter().shadow(clip, 30., 25., Color::black(0.48));
+            self.movie.draw(ui, clip, self.audio.is_playing());
+            return;
+        }
         if youtube_animation {
             if let Some(track) = self.audio.now_playing.as_ref().filter(|t| rustify_core::ytm::is_ytm_uri(&t.uri)) {
                 if self.v.animated_art.draw(ui, a, track, &self.jobs.api, self.audio.is_playing()) {
@@ -546,14 +558,8 @@ impl Desk {
                 }
             }
         }
-        let video = self.extra.canvas && !self.movie.frames.is_empty() && self.audio.now_playing.as_ref().is_some_and(|t| t.uri == self.movie.uri);
-        if video {
-            let clip = Rect::from_center_size(a.center(), vec2(a.height() * worker::VW as f32 / worker::VH as f32, a.height()));
-            ui.painter().shadow(clip, 30., 25., Color::black(0.48));
-            self.movie.draw(ui, clip, self.audio.is_playing())
-        } else {
-            self.now_cover(ui, a)
-        }
+        self.now_cover(ui, a);
+
     }
     /// The artwork of the big player: a press plays or pauses.
     fn stage_art(&mut self, ui: &mut Ui, a: Rect) {

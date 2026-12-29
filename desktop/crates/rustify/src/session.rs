@@ -2118,7 +2118,11 @@ impl Desk {
                     {
                         self.movie.task = None;
                         if frames.is_empty() {
-                            self.movie.video_failed(ctx.time);
+                            if rustify_core::ytm::is_ytm_uri(&u) {
+                                self.movie.meta_missing();
+                            } else {
+                                self.movie.video_failed(ctx.time);
+                            }
                         } else {
                             self.movie.video_loaded(ctx.time, frames);
                         }
@@ -2296,6 +2300,9 @@ impl Desk {
             }
         }
         self.art.trim(ctx);
+        if let Some(track) = self.audio.now_playing.as_ref().filter(|track| rustify_core::ytm::is_ytm_uri(&track.uri)) {
+            self.art.preload_youtube_cover(ctx, &self.jobs, &track.art, self.extra.artwork);
+        }
         self.sync_canvas(ctx);
         self.resolve(ctx);
         if self.local.error_serial != self.v.error_serial {
@@ -2344,16 +2351,14 @@ impl Desk {
             self.v.animated_art.clear(ctx);
         }
 
-        let uri = self
-            .audio
-            .now_playing
-            .as_ref()
-            .map(|t| t.uri.as_str())
-            .unwrap_or_default();
+        let track = self.audio.now_playing.as_ref();
+        let uri = track.map(|track| track.uri.as_str()).unwrap_or_default();
+        let youtube = rustify_core::ytm::is_ytm_uri(uri);
+        let enabled = if youtube { self.extra.youtube_animated_covers } else { self.extra.canvas };
         if uri != self.movie.uri {
             self.movie.clear(ctx);
             self.movie.uri = uri.to_owned();
-            if !cfg!(windows) || !uri.starts_with("spotify:track:") {
+            if !cfg!(windows) || (!youtube && !uri.starts_with("spotify:track:")) {
                 self.movie.available = Some(false);
             }
         }
@@ -2375,14 +2380,25 @@ impl Desk {
             self.movie.meta_task = Some(self.jobs.canvas_meta(uri.to_owned(), token));
         }
         let visible = panel && (self.v.pane == Pane::Details || self.v.stage.mode == 0);
-        if !visible || !self.extra.canvas {
+        let enabled = enabled && !self.extra.reduce && !ctx.theme.reduce_motion && !self.extra.eco;
+        if !visible || !enabled {
             // Let the closing animation finish and avoid decoding again on a quick reopen.
-            if !self.extra.canvas || ctx.time - self.movie.last_visible > 1. {
+            if !enabled || ctx.time - self.movie.last_visible > 1. {
                 self.movie.release_video(ctx);
             }
             return;
         }
         self.movie.last_visible = ctx.time;
+        #[cfg(windows)]
+        if youtube && self.movie.available != Some(false) && self.movie.frames.is_empty()
+            && self.movie.task.is_none() && self.audio.is_playing() && !self.audio.audio_loading {
+            if let Some(track) = track {
+                let token = self.movie.next_token();
+                self.movie.task = Some(self.jobs.youtube_motion(track.clone(), token));
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = track;
         if self.movie.available == Some(true)
             && self.movie.frames.is_empty()
             && self.movie.task.is_none()

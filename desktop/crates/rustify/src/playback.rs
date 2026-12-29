@@ -159,7 +159,12 @@ impl Movie {
             self.video_retry_at = now + canvas_retry_delay(self.video_failures);
         }
     }
+    pub fn display_height(&self) -> u32 {
+        if rustify_core::ytm::is_ytm_uri(&self.uri) { VW } else { VH }
+    }
+
     pub fn draw(&mut self, ui: &mut Ui, a: Rect, playing: bool) {
+        let height = self.display_height();
         if self.frames.is_empty() {
             return;
         }
@@ -179,13 +184,13 @@ impl Movie {
         if idx != self.last || self.tex.is_none() {
             self.tex = ui
                 .ctx
-                .upload_nv12(self.tex, VW, VH, self.frames[idx].clone());
+                .upload_nv12(self.tex, VW, height, self.frames[idx].clone());
             self.last = idx
         }
         if let Some(id) = self.tex {
             let mut p = ui.painter();
             let mask = p.add_mask(a, 30., false, Default::default());
-            p.with_mask(mask, |p| p.video_nv12(a, id, VW, VH))
+            p.with_mask(mask, |p| p.video_nv12(a, id, VW, height))
         }
     }
 }

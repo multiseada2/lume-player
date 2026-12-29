@@ -371,6 +371,16 @@ impl Jobs {
     }
     /// `full` keeps up to 1280 pixels instead of [`COVER_PX`].
     pub fn image(&self, url: String, avatar: bool, full: bool) {
+        self.image_job(url, avatar, full, false);
+    }
+
+    pub fn priority_cover(&self, url: String, full: bool) {
+        self.image_job(url, false, full, true);
+    }
+
+    fn image_job(&self, url: String, avatar: bool, full: bool, priority: bool) {
+        static NOW_PLAYING_COVERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
         fn local_cover_bytes(url: &str) -> Option<Vec<u8>> {
             use std::path::Component;
             let raw = url.strip_prefix("rustify-cover:")?;
@@ -394,7 +404,8 @@ impl Jobs {
             let _slot = if avatar {
                 None
             } else {
-                let Ok(slot) = j.limit.acquire().await else {
+                let lane = if priority { &NOW_PLAYING_COVERS } else { j.limit.as_ref() };
+                let Ok(slot) = lane.acquire().await else {
                     return;
                 };
                 Some(slot)
@@ -706,6 +717,29 @@ impl Jobs {
             j.send(Event::Canvas(u, token, result));
         })
     }
+    #[cfg(windows)]
+    pub fn youtube_motion(&self, track: Track, token: u64) -> tokio::task::JoinHandle<()> {
+        let jobs = self.clone();
+        tokio::spawn(async move {
+            let uri = track.uri.clone();
+            let artwork = async {
+                let album = if let Some(album) = track.album {
+                    Some(album)
+                } else {
+                    rustify_core::ytm::catalog::load_track(&jobs.ytm, &uri).await.ok()?.album
+                }?;
+                let artist = track.artists.first().map(|artist| artist.name.as_str())
+                    .unwrap_or(track.artist_names.as_str());
+                let bytes = crate::apple_motion::album_art(&album.name, artist).await?;
+                tokio::task::spawn_blocking(move || native::decode_artwork_video(bytes, VW))
+                    .await.ok()?
+            };
+            let frames = tokio::time::timeout(Duration::from_secs(12), artwork)
+                .await.ok().flatten().unwrap_or_default();
+            jobs.send(Event::Movie(uri, token, frames));
+        })
+    }
+
     pub fn movie(
         &self,
         u: String,

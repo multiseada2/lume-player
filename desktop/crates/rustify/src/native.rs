@@ -225,6 +225,11 @@ pub fn pick_image() -> Option<String> {
 
 #[cfg(windows)]
 pub fn decode_canvas(bytes: Vec<u8>) -> Option<Vec<Arc<Vec<u8>>>> {
+    decode_artwork_video(bytes, VH)
+}
+
+#[cfg(windows)]
+pub fn decode_artwork_video(bytes: Vec<u8>, output_height: u32) -> Option<Vec<Arc<Vec<u8>>>> {
     // The source is an in-memory Canvas MP4, never an episode video or URL.
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().ok()?;
@@ -253,16 +258,21 @@ pub fn decode_canvas(bytes: Vec<u8>) -> Option<Vec<Arc<Vec<u8>>>> {
         let mut origin = None;
         for _ in 0..900 {
             let (mut flags, mut ts, mut sample) = (0, 0, None);
-            reader
-                .ReadSample(
-                    video,
-                    0,
-                    None,
-                    Some(&mut flags),
-                    Some(&mut ts),
-                    Some(&mut sample),
-                )
-                .ok()?;
+            let result = reader.ReadSample(
+                video,
+                0,
+                None,
+                Some(&mut flags),
+                Some(&mut ts),
+                Some(&mut sample),
+            );
+            if result.is_err() {
+                if output_height == VW && frames.len() > 1 {
+                    // Editorial artwork supplies a complete prefix of the fragmented file.
+                    break;
+                }
+                return None;
+            }
             if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 || frames.len() >= 180 {
                 break;
             }
@@ -295,7 +305,7 @@ pub fn decode_canvas(bytes: Vec<u8>) -> Option<Vec<Arc<Vec<u8>>>> {
                     return None;
                 }
             }
-            let frame = Arc::new(scale(&tmp, w, h, pitch, rows));
+            let frame = Arc::new(scale(&tmp, w, h, pitch, rows, output_height));
             while frames.len() < index.min(179) {
                 frames.push(frames.last().cloned().unwrap_or_else(|| frame.clone()))
             }
@@ -329,8 +339,8 @@ fn padded_frames() {
     assert_eq!(layout(1080, 1920, 42), None);
 }
 #[cfg(windows)]
-fn scale(src: &[u8], w: usize, h: usize, pitch: usize, rows: usize) -> Vec<u8> {
-    let (dw, dh) = (VW as usize, VH as usize);
+fn scale(src: &[u8], w: usize, h: usize, pitch: usize, rows: usize, output_height: u32) -> Vec<u8> {
+    let (dw, dh) = (VW as usize, output_height as usize);
     let (cw, ch) = (w.min(h * dw / dh) & !1, h.min(w * dh / dw) & !1);
     let (ox, oy) = (((w - cw) / 2) & !1, ((h - ch) / 2) & !1);
     let mut out = vec![0; dw * dh * 3 / 2];

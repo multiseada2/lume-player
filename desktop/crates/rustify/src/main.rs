@@ -40,6 +40,8 @@ mod session;
 mod setup;
 mod shell;
 mod ambient;
+#[cfg(any(windows, test))]
+mod apple_motion;
 mod clip_sync;
 mod animated_art;
 mod sidebar;

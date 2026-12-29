@@ -1513,6 +1513,40 @@ impl Desk {
                     self.sign_in_google(ui.ctx);
                 }
             }
+            if connected && !pending {
+                if self.v.youtube_channels.is_none() && !self.v.youtube_channels_failed {
+                    self.load_youtube_channels();
+                }
+                if self.v.youtube_switching_channel || self.v.youtube_channels_loading {
+                    note(ui, tr("Loading…"));
+                } else if let Some(channels) = self.v.youtube_channels.clone() {
+                    let active = self.jobs.ytm.session.selected_channel();
+                    let mut selected = channels.iter().position(|channel| channel.page_id == active).unwrap_or(0);
+                    let names: Vec<_> = channels.iter().map(|channel| match &channel.handle {
+                        Some(handle) => format!("{} · {handle}", channel.name),
+                        None => channel.name.clone(),
+                    }).collect();
+                    let labels: Vec<_> = names.iter().map(String::as_str).collect();
+                    let area = self.setting(ui, tr("YouTube channel"));
+                    if ui.in_rect("youtube-channel-picker", area, |ui| {
+                        ComboBox::new(&mut selected, &labels).width(area.width()).max_height(320.).show(ui)
+                    }) {
+                        if let Some(channel) = channels.get(selected).filter(|channel| channel.page_id != active) {
+                            self.v.youtube_switching_channel = true;
+                            self.jobs.verify_youtube_channel(channel.page_id.clone());
+                        }
+                    }
+                    let area = row(ui, 38.);
+                    if pill(ui, "reload-youtube-channels", area, tr("Refresh channels"), Some(Icon::Repeat), false) {
+                        self.load_youtube_channels();
+                    }
+                } else if self.v.youtube_channels_failed {
+                    let area = row(ui, 38.);
+                    if pill(ui, "retry-youtube-channels", area, tr("Couldn’t load channels. Try again."), Some(Icon::Repeat), false) {
+                        self.load_youtube_channels();
+                    }
+                }
+            }
         }
         self.playback_effect_settings(ui);
         let search = row(ui, 44.);

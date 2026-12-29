@@ -662,9 +662,21 @@ impl Desk {
         }
         user_data::save_preferences(p);
     }
+    pub fn load_youtube_channels(&mut self) {
+        if !self.v.youtube_channels_loading && self.jobs.ytm.session.connected() {
+            self.v.youtube_channels_loading = true;
+            self.v.youtube_channels_failed = false;
+            self.jobs.fetch_youtube_channels();
+        }
+    }
+
     pub fn sync_youtube_web_session(&mut self, cookie: Option<rustify_core::ytm::session::WebAccount>, ctx: &mut Context) {
         match self.jobs.ytm.session.update(cookie) {
             Ok(true) => {
+                self.v.youtube_channels = None;
+                self.v.youtube_channels_loading = false;
+                self.v.youtube_channels_failed = false;
+                self.v.youtube_switching_channel = false;
                 if let Some(p)=&self.presence { p.clear(); }
                 self.v.last_presence=None;
                 if let Some(pages)=self.service_pages.get_mut(&MusicService::YouTubeMusic) { pages.clear(); }
@@ -1977,7 +1989,10 @@ impl Desk {
                                     self.v.youtube_login_pending=false;
                                     self.v.youtube_login_started=None;
                                     ctx.toast(Some(Icon::User), &user.display_name);
-                                    if self.is_ytm() { self.go(Route::library()); }
+                                    if self.is_ytm() {
+                                        self.go(Route::Settings);
+                                        self.load_youtube_channels();
+                                    }
                                 }
                                 self.art.preload_avatar(ctx, &self.jobs, &user.avatar, self.extra.artwork);
                                 if !self.is_ytm() && self.jobs.user != user.username && !user.username.is_empty() {
@@ -2244,6 +2259,26 @@ impl Desk {
                 }
                 Event::ExportProgress(id, title, done, total) => {
                     self.export_progress(ctx, id, &title, done, total);
+                }
+                Event::YoutubeChannels(generation, channels) => {
+                    if generation == self.jobs.ytm.session.generation() {
+                        self.v.youtube_channels_loading = false;
+                        self.v.youtube_channels_failed = channels.is_none();
+                        self.v.youtube_channels = channels;
+                        ctx.request_repaint();
+                    }
+                }
+                Event::YoutubeChannelChecked(generation, account) => {
+                    if generation == self.jobs.ytm.session.generation() {
+                        self.v.youtube_switching_channel = false;
+                        if let Some(account) = account {
+                            self.sync_youtube_web_session(Some(account), ctx);
+                            self.load_youtube_channels();
+                        } else {
+                            ctx.toast(Some(Icon::Warning), tr("Couldn’t switch YouTube channel. Try again."));
+                        }
+                        ctx.request_repaint();
+                    }
                 }
                 Event::LocalAudioSaved(result) => {
                     match result {

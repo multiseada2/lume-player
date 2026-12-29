@@ -26,6 +26,8 @@ pub enum ExportOutcome {
 pub enum Event {
     Outputs(Vec<(String, String)>),
     Account(String, String),
+    YoutubeChannels(u64, Option<Vec<rustify_core::ytm::catalog::AccountChannel>>),
+    YoutubeChannelChecked(u64, Option<rustify_core::ytm::session::WebAccount>),
     GuestPlaylistImported(Result<GuestPlaylist, ()>),
     GuestPlaylistExported(bool),
     Saved(String, u64, bool),
@@ -69,6 +71,30 @@ pub struct Jobs {
     pub show_sort: Arc<std::sync::Mutex<HashMap<String, EpisodeSort>>>,
 }
 impl Jobs {
+    pub fn fetch_youtube_channels(&self) {
+        let jobs = self.clone();
+        let generation = jobs.ytm.session.generation();
+        tokio::spawn(async move {
+            let result = tokio::time::timeout(Duration::from_secs(12),
+                rustify_core::ytm::catalog::load_account_channels(&jobs.ytm)).await;
+            jobs.send(Event::YoutubeChannels(generation, result.ok().and_then(Result::ok)));
+        });
+    }
+
+    pub fn verify_youtube_channel(&self, channel: Option<String>) {
+        let jobs = self.clone();
+        let generation = jobs.ytm.session.generation();
+        let candidate = jobs.ytm.session.account_for_channel(channel);
+        tokio::spawn(async move {
+            let verified = if let Some(account) = candidate {
+                let result = tokio::time::timeout(Duration::from_secs(12),
+                    rustify_core::ytm::catalog::verify_account_channel(&jobs.ytm, &account)).await;
+                matches!(result, Ok(Ok(()))).then_some(account)
+            } else { None };
+            jobs.send(Event::YoutubeChannelChecked(generation, verified));
+        });
+    }
+
     pub fn is_ytm(&self) -> bool {
         self.service.load(Ordering::Relaxed) == MusicService::YouTubeMusic.code()
     }

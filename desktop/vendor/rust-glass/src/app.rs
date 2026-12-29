@@ -106,6 +106,8 @@ pub trait App {
     fn minimized_update(&mut self) {}
     /// Service auxiliary native windows on the same UI thread as the main window.
     fn auxiliary_windows(&mut self, _event_loop: &ActiveEventLoop) {}
+    /// Wake the host for auxiliary work even when its windows are idle.
+    fn auxiliary_interval(&self) -> Option<Duration> { None }
     fn auxiliary_window_event(&mut self, _id: WindowId, _event: &WindowEvent) {}
 
     /// Retain the host window when native integration needs a live window handle.
@@ -1066,6 +1068,12 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
         }
         self.app.auxiliary_windows(el);
         let now = Instant::now();
+        let auxiliary = self.app.auxiliary_interval().map(|interval| now + interval);
+        let next_wake = |deadline: Option<Instant>| match (deadline, auxiliary) {
+            (Some(first), Some(second)) => ControlFlow::WaitUntil(first.min(second)),
+            (Some(at), None) | (None, Some(at)) => ControlFlow::WaitUntil(at),
+            (None, None) => ControlFlow::Wait,
+        };
         let hidden = match &self.live {
             Some(l) => l.window.is_minimized() == Some(true) || l.window.is_visible() == Some(false),
             None => self.parked.is_some(),
@@ -1079,10 +1087,10 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             }
             self.was_animating = false;
             self.redraw = true;
-            el.set_control_flow(ControlFlow::WaitUntil(self.last + dt));
+            el.set_control_flow(next_wake(Some(self.last + dt)));
             return;
         }
-        let Some(live) = &mut self.live else { return el.set_control_flow(ControlFlow::Wait) };
+        let Some(live) = &mut self.live else { return el.set_control_flow(next_wake(None)) };
         if self.wake_at.is_some_and(|at| at <= now) {
             self.wake_at = None;
             self.redraw = true;
@@ -1091,12 +1099,12 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             if let Some(dt) = frame_interval(self.app.frame_limit(), self.paced) {
                 let ready = self.last + dt;
                 if now < ready {
-                    el.set_control_flow(ControlFlow::WaitUntil(ready));
+                    el.set_control_flow(next_wake(Some(ready)));
                     return;
                 }
             }
             live.window.request_redraw();
-            el.set_control_flow(ControlFlow::Wait);
+            el.set_control_flow(next_wake(None));
             return;
         }
         // Nothing to draw, but measurements may still be on their way.
@@ -1109,10 +1117,7 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             let soon = now + Duration::from_millis(8);
             until = Some(until.map_or(soon, |at| at.min(soon)));
         }
-        el.set_control_flow(match until {
-            Some(at) => ControlFlow::WaitUntil(at),
-            None => ControlFlow::Wait,
-        });
+        el.set_control_flow(next_wake(until));
     }
 }
 

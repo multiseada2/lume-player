@@ -576,6 +576,11 @@ impl App for Rustify {
     }
 
     #[cfg(windows)]
+    fn auxiliary_interval(&self) -> Option<Duration> {
+        self.youtube_login.is_open().then_some(Duration::from_millis(250))
+    }
+
+    #[cfg(windows)]
     fn auxiliary_window_event(&mut self, id: rust_glass::winit::window::WindowId, event: &rust_glass::winit::event::WindowEvent) {
         self.youtube_login.event(id, event);
         self.clip_sync.event(id, event);

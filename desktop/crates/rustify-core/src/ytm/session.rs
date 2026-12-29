@@ -63,6 +63,34 @@ impl WebSession {
             state: Arc::new(Mutex::new((0, stored))),
         }
     }
+    pub fn account_for_channel(&self, channel: Option<String>) -> Option<WebAccount> {
+        let mut account = self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .1
+            .clone()?;
+        account.channel = channel;
+        account.valid().then_some(account)
+    }
+
+    pub fn selected_channel(&self) -> Option<String> {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .1
+            .as_ref()?
+            .channel
+            .clone()
+    }
+
+    /// Used for validation before a channel becomes the saved account identity.
+    pub(crate) fn temporary(account: WebAccount) -> Self {
+        Self {
+            state: Arc::new(Mutex::new((0, Some(account)))),
+        }
+    }
+
     pub fn generation(&self) -> u64 {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).0
     }

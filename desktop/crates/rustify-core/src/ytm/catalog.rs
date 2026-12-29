@@ -1473,6 +1473,163 @@ fn collect_library(
         }
     }
 }
+/// A selectable identity owned or managed by the signed-in Google account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountChannel {
+    pub page_id: Option<String>,
+    pub name: String,
+    pub handle: Option<String>,
+}
+
+pub async fn load_account_channels(
+    client: &YtmClient,
+) -> Result<Vec<AccountChannel>, SpotifyError> {
+    let account = client
+        .session
+        .account_for_channel(None)
+        .ok_or_else(|| ytm_err("YouTube session expired. Reconnect your account."))?;
+    let mut primary = client.clone();
+    primary.session = super::session::WebSession::temporary(account);
+    let response = primary.call("account/accounts_list", json!({})).await?;
+    let channels = parse_account_channels(&response);
+    if channels.is_empty() {
+        return Err(ytm_err("YouTube did not return the channel list."));
+    }
+    Ok(channels)
+}
+
+pub async fn verify_account_channel(
+    client: &YtmClient,
+    account: &super::session::WebAccount,
+) -> Result<(), SpotifyError> {
+    let mut candidate = client.clone();
+    candidate.session = super::session::WebSession::temporary(account.clone());
+    load_account_profile(&candidate).await.map(|_| ())
+}
+
+fn parse_account_channels(response: &Value) -> Vec<AccountChannel> {
+    fn collect<'a>(node: &'a Value, depth: usize, out: &mut Vec<&'a Value>) {
+        if depth > 40 {
+            return;
+        }
+        match node {
+            Value::Object(fields) => {
+                if let Some(item) = fields.get("accountItem") {
+                    out.push(item);
+                } else {
+                    for child in fields.values() {
+                        collect(child, depth + 1, out);
+                    }
+                }
+            }
+            Value::Array(children) => {
+                for child in children {
+                    collect(child, depth + 1, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let plain = |value: &Value| {
+        value
+            .get("simpleText")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| text(value))
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty())
+    };
+    let mut items = Vec::new();
+    collect(response, 0, &mut items);
+    let entries: Vec<_> = items
+        .into_iter()
+        .filter_map(|item| {
+            let tokens =
+                arr(&item["serviceEndpoint"]["selectActiveIdentityEndpoint"]["supportedTokens"]);
+            let page_id = tokens
+                .iter()
+                .find_map(|t| t["pageIdToken"]["pageId"].as_str())
+                .map(str::to_owned);
+            if page_id.as_ref().is_some_and(|id| {
+                id.is_empty() || id.len() > 32 || !id.bytes().all(|c| c.is_ascii_digit())
+            }) {
+                return None;
+            }
+            let owner = tokens
+                .iter()
+                .find_map(|t| t["datasyncIdToken"]["datasyncIdToken"].as_str())
+                .and_then(|token| token.split_once("||"))
+                .map(|(page, manager)| if manager.is_empty() { page } else { manager })
+                .filter(|id| !id.is_empty());
+            let name = plain(&item["accountName"])?;
+            let handle = plain(&item["channelHandle"])
+                .or_else(|| plain(&item["accountByline"]).filter(|name| name.starts_with('@')));
+            Some((
+                item["isSelected"].as_bool() == Some(true),
+                owner,
+                AccountChannel {
+                    page_id,
+                    name,
+                    handle,
+                },
+            ))
+        })
+        .collect();
+    let Some((_, owner, primary)) = entries
+        .iter()
+        .find(|(selected, _, channel)| *selected && channel.page_id.is_none())
+    else {
+        return Vec::new();
+    };
+    let only_account = entries
+        .iter()
+        .filter(|(_, _, channel)| channel.page_id.is_none())
+        .count()
+        == 1;
+    let mut result = vec![primary.clone()];
+    let mut ids = std::collections::HashSet::new();
+    for (_, manager, channel) in &entries {
+        let owned = match (owner, manager) {
+            (Some(owner), Some(manager)) => owner == manager,
+            _ => only_account,
+        };
+        if let Some(page) = channel.page_id.as_ref().filter(|_| owned) {
+            if ids.insert(page) {
+                result.push(channel.clone());
+            }
+        }
+    }
+    result
+}
+
+#[test]
+fn channel_picker_lists_every_owned_channel_and_excludes_other_accounts() {
+    let item = |name: String, id: Option<String>, manager: &str, selected: bool| {
+        let token = id
+            .as_deref()
+            .map_or_else(|| format!("{manager}||"), |id| format!("{id}||{manager}"));
+        let mut tokens = vec![json!({"datasyncIdToken":{"datasyncIdToken":token}})];
+        if let Some(id) = id {
+            tokens.push(json!({"pageIdToken":{"pageId":id}}));
+        }
+        json!({"accountItem":{"accountName":{"simpleText":name},"isSelected":selected,
+            "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":tokens}}}})
+    };
+    let mut items = vec![
+        item("Principal".into(), None, "10", true),
+        item("Outra conta".into(), None, "20", false),
+    ];
+    for id in 100..112 {
+        items.push(item(id.to_string(), Some(id.to_string()), "10", false));
+    }
+    items.push(item("Canal alheio".into(), Some("500".into()), "20", false));
+    items.push(item("Duplicado".into(), Some("100".into()), "10", false));
+    let channels = parse_account_channels(&json!({"items":items}));
+    assert_eq!(channels.len(), 13);
+    assert_eq!(channels[0].name, "Principal");
+    assert_eq!(channels.last().unwrap().page_id.as_deref(), Some("111"));
+}
+
 pub async fn load_account_profile(
     client: &YtmClient,
 ) -> Result<crate::actions::UserProfile, SpotifyError> {
@@ -1485,7 +1642,9 @@ pub async fn load_account_profile(
     let response = client.call("account/account_menu", json!({})).await?;
     let header = find_field(&response, "activeAccountHeaderRenderer", 0)
         .ok_or_else(|| ytm_err("YouTube session expired. Reconnect your account."))?;
-    let display_name = text(&header["accountName"]).unwrap_or_else(|| "YouTube Music".into());
+    let display_name = header["accountName"]["simpleText"].as_str().map(str::to_owned)
+        .or_else(|| text(&header["accountName"]))
+        .unwrap_or_else(|| "YouTube Music".into());
     let sources = header["accountPhoto"]["thumbnails"]
         .as_array()
         .into_iter()

@@ -34,7 +34,14 @@ pub mod native {
         sync::mpsc::{self, Receiver},
         time::{Duration, Instant},
     };
-    use wry::{dpi, NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder};
+    use webview2_com::{
+        take_pwstr, GetCookiesCompletedHandler,
+        Microsoft::Web::WebView2::Win32::{ICoreWebView2CookieList, ICoreWebView2_2},
+    };
+    use webview_windows_core::{Interface, PCWSTR, PWSTR};
+    use wry::{
+        dpi, NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder, WebViewExtWindows,
+    };
 
     fn client_bounds(size: PhysicalSize<u32>) -> Rect {
         Rect {
@@ -59,6 +66,8 @@ pub mod native {
         has_content: bool,
         returned: Option<(String, Instant)>,
         context_reply: Option<Receiver<String>>,
+        cookie_reply: Option<(Instant, Receiver<Option<String>>)>,
+        routing: Option<(u8, Option<String>)>,
         checked: Instant,
     }
 
@@ -75,6 +84,10 @@ pub mod native {
             if command != super::LoginCommand::None {
                 self.command = command;
             }
+        }
+
+        pub fn is_open(&self) -> bool {
+            self.window.is_some()
         }
 
         pub fn take_outcome(&mut self) -> Option<Outcome> {
@@ -201,6 +214,8 @@ pub mod native {
                 has_content: false,
                 returned: None,
                 context_reply: None,
+                cookie_reply: None,
+                routing: None,
                 checked: now,
             });
             Ok(())
@@ -211,14 +226,17 @@ pub mod native {
         fn account(&mut self) -> Option<WebAccount> {
             let url = self.webview.url().ok()?;
             let parsed = reqwest::Url::parse(&url).ok()?;
-            if !allowed_navigation(&url)
-                || !matches!(
-                    parsed.host_str(),
-                    Some("music.youtube.com" | "www.youtube.com" | "youtube.com")
-                )
-            {
+            let music_page = matches!(
+                parsed.host_str(),
+                Some("music.youtube.com" | "www.youtube.com" | "youtube.com")
+            );
+            let handoff = parsed.host_str() == Some("accounts.youtube.com")
+                && parsed.path().eq_ignore_ascii_case("/accounts/SetSID");
+            if !allowed_navigation(&url) || !(music_page || handoff) {
                 self.returned = None;
                 self.context_reply = None;
+                self.cookie_reply = None;
+                self.routing = None;
                 return None;
             }
             let changed = self
@@ -227,6 +245,8 @@ pub mod native {
                 .is_none_or(|(previous, _)| previous != &url);
             if changed {
                 self.returned = Some((url, Instant::now()));
+                self.cookie_reply = None;
+                self.routing = None;
                 let (tx, rx) = mpsc::channel();
                 let script = r#"(()=>{const c=window.ytcfg;if(!c?.get)return null;return [c.get('LOGGED_IN'),Number(c.get('SESSION_INDEX')||0),c.get('DELEGATED_SESSION_ID')||null]})()"#;
                 let _ = self
@@ -245,42 +265,92 @@ pub mod native {
             if let Some(context) = context {
                 self.context_reply = None;
                 if context.0 {
-                    return read_account(&self.webview, context.1, context.2);
+                    self.routing = Some((context.1, context.2));
                 }
             }
-            if elapsed < Duration::from_secs(2)
-                || self.checked.elapsed() < Duration::from_millis(750)
-            {
-                return None;
+            if let Some((started, receiver)) = &self.cookie_reply {
+                match receiver.try_recv() {
+                    Ok(Some(cookie)) => {
+                        let (index, channel) = self.routing.clone().unwrap_or_else(|| {
+                            let index = parsed
+                                .query_pairs()
+                                .find(|(key, _)| key == "authuser")
+                                .and_then(|(_, value)| value.parse::<u8>().ok())
+                                .filter(|index| *index < 100)
+                                .unwrap_or_default();
+                            (index, None)
+                        });
+                        return Some(WebAccount {
+                            cookie,
+                            index,
+                            channel,
+                        });
+                    }
+                    Err(mpsc::TryRecvError::Empty)
+                        if started.elapsed() < Duration::from_secs(4) =>
+                    {
+                        return None
+                    }
+                    _ => self.cookie_reply = None,
+                }
             }
-            self.checked = Instant::now();
-            // As in Aeri, use the signed-in service cookie after the return navigation.
-            // The application verifies it with the account profile before reporting success.
-            let index = parsed
-                .query_pairs()
-                .find(|(key, _)| key == "authuser")
-                .and_then(|(_, value)| value.parse::<u8>().ok())
-                .filter(|index| *index < 100)
-                .unwrap_or_default();
-            read_account(&self.webview, index, None)
+            if (self.routing.is_some() || elapsed >= Duration::from_secs(2))
+                && self.checked.elapsed() >= Duration::from_millis(750)
+            {
+                self.checked = Instant::now();
+                self.cookie_reply =
+                    request_cookies(&self.webview).map(|reply| (self.checked, reply));
+            }
+            None
         }
     }
 
-    fn read_account(webview: &WebView, index: u8, channel: Option<String>) -> Option<WebAccount> {
-        let cookies = webview.cookies_for_url("https://music.youtube.com/").ok()?;
-        let mut values: Vec<_> = cookies
-            .iter()
-            .filter(|c| {
-                c.domain().is_some_and(|d| {
-                    matches!(
-                        d.trim_start_matches('.'),
-                        "youtube.com" | "music.youtube.com"
-                    )
-                })
-            })
-            .filter(|c| {
-                matches!(
-                    c.name(),
+    /// WebView2 performs the read asynchronously; its failure cannot block the window loop.
+    fn request_cookies(webview: &WebView) -> Option<Receiver<Option<String>>> {
+        let (tx, rx) = mpsc::channel();
+        let webview = webview.webview().cast::<ICoreWebView2_2>().ok()?;
+        let origin: Vec<u16> = "https://music.youtube.com/"
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        unsafe {
+            webview
+                .CookieManager()
+                .ok()?
+                .GetCookies(
+                    PCWSTR(origin.as_ptr()),
+                    &GetCookiesCompletedHandler::create(Box::new(move |status, list| {
+                        let cookie = status.ok().and_then(|()| list).and_then(collect_cookies);
+                        let _ = tx.send(cookie);
+                        Ok(())
+                    })),
+                )
+                .ok()?;
+        }
+        Some(rx)
+    }
+
+    fn collect_cookies(list: ICoreWebView2CookieList) -> Option<String> {
+        let mut values = Vec::new();
+        let mut signed_in = false;
+        let mut count = 0;
+        unsafe {
+            list.Count(&mut count).ok()?;
+            for i in 0..count.min(256) {
+                let cookie = list.GetValueAtIndex(i).ok()?;
+                let mut field = PWSTR::null();
+                cookie.Domain(&mut field).ok()?;
+                if !matches!(
+                    take_pwstr(field).trim_start_matches('.'),
+                    "youtube.com" | "music.youtube.com"
+                ) {
+                    continue;
+                }
+                field = PWSTR::null();
+                cookie.Name(&mut field).ok()?;
+                let name = take_pwstr(field);
+                if !matches!(
+                    name.as_str(),
                     "SID"
                         | "HSID"
                         | "SSID"
@@ -299,23 +369,22 @@ pub mod native {
                         | "__Secure-3PSIDCC"
                         | "__Secure-1PSIDTS"
                         | "__Secure-3PSIDTS"
-                )
-            })
-            .map(|c| format!("{}={}", c.name(), c.value()))
-            .collect();
-        values.sort();
-        if !values.iter().any(|s| {
-            s.split_once('=').is_some_and(|(k, v)| {
-                matches!(k, "SAPISID" | "__Secure-1PAPISID" | "__Secure-3PAPISID") && !v.is_empty()
-            })
-        }) {
-            return None;
+                ) {
+                    continue;
+                }
+                field = PWSTR::null();
+                cookie.Value(&mut field).ok()?;
+                let value = take_pwstr(field);
+                signed_in |= !value.is_empty()
+                    && matches!(
+                        name.as_str(),
+                        "SAPISID" | "__Secure-1PAPISID" | "__Secure-3PAPISID"
+                    );
+                values.push(format!("{name}={value}"));
+            }
         }
-        Some(WebAccount {
-            cookie: values.join("; "),
-            index,
-            channel,
-        })
+        values.sort();
+        signed_in.then(|| values.join("; "))
     }
 }
 

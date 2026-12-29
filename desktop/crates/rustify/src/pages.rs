@@ -2027,7 +2027,15 @@ impl Desk {
     }
     pub fn artist_line_in(&mut self, ui: &mut Ui, id: Id, a: Rect, t: &Track, size: f32, weight: Weight, color: Color) -> bool {
         let mut targets = Vec::new();
-        let hit = artist_links(ui, id, a, &t.artists, &t.artist_names, size, weight, color, &mut targets);
+        let youtube = rustify_core::ytm::is_ytm_uri(&t.uri);
+        let fallback;
+        let artists = if youtube && t.artists.is_empty() && !t.artist_names.trim().is_empty() {
+            fallback = ArtistRef { name: t.artist_names.clone(), uri: String::new() };
+            std::slice::from_ref(&fallback)
+        } else {
+            &t.artists
+        };
+        let hit = artist_links(ui, id, a, artists, &t.artist_names, size, weight, color, &mut targets, youtube);
         for (r, artist) in targets {
             self.v.right_targets.push((r, Menu::artist(artist)));
         }
@@ -2038,7 +2046,11 @@ impl Desk {
             }
             Some(h) => {
                 self.v.expanded = false;
-                self.open(ui.ctx, &h.artist.uri);
+                if h.artist.uri.is_empty() {
+                    self.go(Route::Search(h.artist.name));
+                } else {
+                    self.open(ui.ctx, &h.artist.uri);
+                }
                 false
             }
             None => false,

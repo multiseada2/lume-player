@@ -260,6 +260,7 @@ pub fn artist_links(
     weight: Weight,
     base: Color,
     targets: &mut Vec<(Rect, ArtistRef)>,
+    search_missing: bool,
 ) -> Option<ArtistHit> {
     if artists.is_empty() {
         text(ui, a, i18n::label(fallback), size, weight, base);
@@ -286,12 +287,14 @@ pub fn artist_links(
         }
         let w = ui.ctx.measure(&ar.name, size, weight).x;
         let b = rect(x, a.top(), w.min(max_w), a.height());
-        let clickable = ar.uri.starts_with("spotify:") && !local_files::is_local_uri(&ar.uri);
+        let has_profile = ar.uri.starts_with("spotify:artist:") || ar.uri.starts_with("ytm:artist:");
+        let can_search = search_missing && ar.uri.is_empty() && !ar.name.trim().is_empty();
+        let clickable = has_profile || can_search;
         if clickable {
-            targets.push((b, ar.clone()));
+            if has_profile { targets.push((b, ar.clone())); }
             let (left, right) =
                 link_text_ex(ui, id.with(("artist", i)), b, &ar.name, size, weight, base);
-            if left || right {
+            if left || (right && has_profile) {
                 clicked = Some(ArtistHit {
                     artist: ar.clone(),
                     secondary: right,

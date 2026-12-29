@@ -1107,8 +1107,17 @@ impl Desk {
             };
             right(ui, mid(time_x, 50.), &time, 12.2, Weight::Regular, MUTED);
             let old = ui.opacity;
-            ui.opacity *= hover;
-            let dots = icon(ui, id.with("dots"), sub(b, w - 38., y - 17., 34., 34.), Icon::Ellipsis, tr("Song options"), false);
+            let local = local_files::is_local_uri(&t.uri);
+            let download = local || offline::can_download(t);
+            if !download { ui.opacity *= hover; }
+            let (glyph, label) = if local {
+                (Icon::Download, tr("Save local audio"))
+            } else if download {
+                (Icon::Download, tr("Download options"))
+            } else {
+                (Icon::Ellipsis, tr("Song options"))
+            };
+            let dots = icon(ui, id.with("dots"), sub(b, w - 38., y - 17., 34., 34.), glyph, label, false);
             ui.opacity = old;
             if dots || r.secondary_clicked && !on_artist {
                 self.popup(ui.ctx, Menu::track(t.clone(), source))
@@ -1242,8 +1251,22 @@ impl Desk {
                 }
             }
         }
+        let area = row(ui, 42.);
+        if pill(ui, "open-download-folder", area, tr("Open download folder"), Some(Icon::Folder), false) {
+            let folder = self.download_dir();
+            if std::fs::create_dir_all(&folder).is_ok() {
+                if let Ok(url) = reqwest::Url::from_directory_path(folder) {
+                    ui.ctx.host_commands.push(HostCommand::OpenUrl(url.into()));
+                }
+            }
+        }
         if lists == 0 && songs == 0 {
-            state(ui, Icon::Download, tr("No downloaded music yet"), tr("Download tracks, playlists or albums to listen offline"), None);
+            let message = if self.is_ytm() {
+                tr("Use Local files to export your own audio. Offline YouTube Music downloads are available in its official app where supported.")
+            } else {
+                tr("Download tracks, playlists or albums to listen offline")
+            };
+            state(ui, Icon::Download, tr("No downloaded music yet"), message, None);
             return;
         }
         let a = row(ui, 72.);

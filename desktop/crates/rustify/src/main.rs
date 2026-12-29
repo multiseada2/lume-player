@@ -817,6 +817,7 @@ impl App for Rustify {
                             let message = match other {
                                 Outcome::Cancelled => "YouTube sign-in was canceled.",
                                 Outcome::Timeout => "YouTube sign-in timed out. Try again.",
+                                Outcome::PageUnavailable => "Google’s sign-in page didn’t load. Try again.",
                                 _ => "Couldn’t update the YouTube account. Try again.",
                             };
                             ctx.toast(Some(Icon::Info), tr(message));

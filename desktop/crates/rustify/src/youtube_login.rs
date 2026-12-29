@@ -24,7 +24,7 @@ fn account_routing_ignores_incomplete_navigation() {
 pub mod native {
     use super::{account_context, allowed_navigation, GOOGLE_LOGIN};
     use rust_glass::winit::{
-        dpi::LogicalSize,
+        dpi::{LogicalSize, PhysicalSize},
         event::WindowEvent,
         event_loop::ActiveEventLoop,
         window::{Window, WindowId},
@@ -34,12 +34,20 @@ pub mod native {
         sync::mpsc::{self, Receiver},
         time::{Duration, Instant},
     };
-    use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
+    use wry::{dpi, NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder};
+
+    fn client_bounds(size: PhysicalSize<u32>) -> Rect {
+        Rect {
+            position: dpi::PhysicalPosition::new(0, 0).into(),
+            size: dpi::PhysicalSize::new(size.width.max(1), size.height.max(1)).into(),
+        }
+    }
 
     pub enum Outcome {
         Account(WebAccount),
         Cancelled,
         Timeout,
+        PageUnavailable,
         Failed,
     }
 
@@ -47,6 +55,8 @@ pub mod native {
         webview: WebView,
         window: Window,
         started: Instant,
+        ready: Receiver<()>,
+        has_content: bool,
         returned: Option<(String, Instant)>,
         context_reply: Option<Receiver<String>>,
         checked: Instant,
@@ -72,11 +82,27 @@ pub mod native {
         }
 
         pub fn event(&mut self, id: WindowId, event: &WindowEvent) {
-            if self.window.as_ref().is_some_and(|w| w.window.id() == id)
-                && matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed)
-            {
-                self.window = None;
-                self.outcome = Some(Outcome::Cancelled);
+            let Some(window) = self
+                .window
+                .as_ref()
+                .filter(|window| window.window.id() == id)
+            else {
+                return;
+            };
+            match event {
+                WindowEvent::CloseRequested | WindowEvent::Destroyed => {
+                    self.window = None;
+                    self.outcome = Some(Outcome::Cancelled);
+                }
+                WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
+                    let _ = window.webview.set_bounds(client_bounds(*size));
+                }
+                WindowEvent::ScaleFactorChanged { .. } => {
+                    let _ = window
+                        .webview
+                        .set_bounds(client_bounds(window.window.inner_size()));
+                }
+                _ => {}
             }
         }
 
@@ -100,7 +126,11 @@ pub mod native {
                 }
             }
             if let Some(window) = self.window.as_mut() {
-                if window.started.elapsed() >= Duration::from_secs(180) {
+                window.has_content |= window.ready.try_recv().is_ok();
+                if !window.has_content && window.started.elapsed() >= Duration::from_secs(22) {
+                    self.window = None;
+                    self.outcome = Some(Outcome::PageUnavailable);
+                } else if window.started.elapsed() >= Duration::from_secs(180) {
                     self.window = None;
                     self.outcome = Some(Outcome::Timeout);
                 } else if let Some(account) = window.account() {
@@ -128,23 +158,47 @@ pub mod native {
                     rustify_core::user_data::data_dir().join("youtube-webview"),
                 ))
             });
-            let url = if clear { "about:blank" } else { GOOGLE_LOGIN };
+            let (loaded, ready) = mpsc::channel();
+            let bounds = client_bounds(window.inner_size());
             let webview = WebViewBuilder::new_with_web_context(context)
-                .with_url(url)
+                .with_bounds(bounds)
+                .with_visible(false)
+                .with_focused(false)
+                .with_background_color((255, 255, 255, 255))
                 .with_navigation_handler(|url| allowed_navigation(&url))
                 .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-                .build(&window)?;
+                .with_initialization_script(
+                    r#"document.addEventListener('DOMContentLoaded', () => {
+                    if (location.protocol === 'https:' && document.body?.childElementCount > 0)
+                        window.ipc.postMessage('lume-login-page-ready');
+                }, {once: true});"#,
+                )
+                .with_ipc_handler(move |message| {
+                    if message.body() == "lume-login-page-ready"
+                        && allowed_navigation(&message.uri().to_string())
+                    {
+                        let _ = loaded.send(());
+                    }
+                })
+                .with_url("about:blank")
+                .build_as_child(&window)?;
             if clear {
                 webview.clear_all_browsing_data()?;
             } else {
                 window.set_visible(true);
+                webview.set_bounds(client_bounds(window.inner_size()))?;
+                webview.set_visible(true)?;
+                webview.load_url(GOOGLE_LOGIN)?;
                 window.focus_window();
+                let _ = webview.focus();
             }
             let now = Instant::now();
             self.window = Some(LoginWindow {
                 webview,
                 window,
                 started: now,
+                ready,
+                has_content: false,
                 returned: None,
                 context_reply: None,
                 checked: now,
@@ -284,6 +338,7 @@ pub fn allowed_navigation(raw: &str) -> bool {
                     | "youtube.com"
                     | "music.youtube.com"
                     | "accounts.google.com"
+                    | "accounts.youtube.com"
                     | "consent.youtube.com"
                     | "consent.google.com"
             )
@@ -301,12 +356,15 @@ mod navigation_tests {
             "https://www.youtube.com/",
             "https://www.youtube.com/results?search_query=test",
             "https://accounts.google.com/ServiceLogin",
+            "https://accounts.youtube.com/accounts/SetSID",
         ] {
             assert!(destination(url).is_some());
         }
         for url in [
             "http://youtube.com",
             "https://youtube.com.evil.example",
+            "https://accounts.youtube.com.evil.example/accounts/SetSID",
+            "https://accounts.youtube.com@evil.example/accounts/SetSID",
             "https://user@youtube.com",
             "file:///tmp/page",
         ] {

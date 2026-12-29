@@ -42,6 +42,7 @@ jobs:
           $env:LUME_DESKTOP_VERSION = $env:LUME_RELEASE_TAG.TrimStart('v')
           cargo build --locked --release -p rustify
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/package-windows.ps1
           $exe = "Lume-Desktop-Windows-x64.exe"
           Copy-Item "target/release/Rustify.exe" "../$exe"
           ./scripts/sign-windows.ps1 -Path "../$exe"
@@ -66,10 +67,14 @@ jobs:
             throw "Expected a desktop version tag (vX.Y.Z-pc.N)."
           }
           $version = $tag -replace '^v', '' -replace '-pc\.\d+$', ''
-          $title = "Lume Desktop $version · Windows x64 (.exe)"
+          $title = "LUME 6.1"
           $notes = "../docs/lume/RELEASE-$tag.md"
           if (-not (Test-Path $notes)) {
             throw "Add the release notes at $notes before publishing."
           }
-          gh release create $tag ../Lume-Desktop-Windows-x64.exe ../Lume-Desktop-Windows-x64.exe.sha256 --verify-tag --title $title --notes-file $notes
+          $setup = "dist/windows/Lume-$($tag.TrimStart('v'))-windows-x86_64-Setup.exe"
+          $setupHash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$setupHash  $(Split-Path $setup -Leaf)" | Set-Content "$setup.sha256" -Encoding ascii
+          Compress-Archive -Path "../Lume-Desktop-Windows-x64.exe", "../Lume-Desktop-Windows-x64.exe.sha256", "licenses" -DestinationPath "../Lume-6.1-Windows-x64-Portatil.zip"
+          gh release create $tag ../Lume-Desktop-Windows-x64.exe ../Lume-Desktop-Windows-x64.exe.sha256 "$setup" "$setup.sha256" ../Lume-6.1-Windows-x64-Portatil.zip --verify-tag --latest --title $title --notes-file $notes
           exit $LASTEXITCODE

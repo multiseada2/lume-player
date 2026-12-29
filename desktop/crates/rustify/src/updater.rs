@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const CURRENT_VERSION: &str = match option_env!("LUME_DESKTOP_VERSION") {
     Some(version) => version,
-    None => "6.0.0-pc.1",
+    None => "6.1.0-pc.1",
 };
 const RELEASES_API: &str = "https://api.github.com/repos/multiseada2/lume-player/releases?per_page=30";
 const MAX_UPDATE_BYTES: u64 = 400 * 1024 * 1024;
@@ -1551,6 +1551,12 @@ mod tests {
         assert_eq!(latest.tag_name, "v5.0.4-pc.2");
         let next = latest_desktop_release(vec![release("v6.0.0-pc.1", false, true), release("v6.0.1-pc.1", false, false), release("v5.0.5-pc.4", false, true)], "5.0.5-pc.4", |_| asset.into()).unwrap();
         assert_eq!(next.tag_name, "v6.0.0-pc.1");
+        let future = latest_desktop_release(vec![release("v6.1.1-pc.1", false, true)],
+            "6.1.0-pc.1", |_| asset.into()).unwrap();
+        assert_eq!(future.tag_name, "v6.1.1-pc.1");
+        let upgrade = latest_desktop_release(vec![release("v6.1.0-pc.1", false, true)],
+            "6.0.0-pc.1", |_| asset.into()).unwrap();
+        assert_eq!(upgrade.tag_name, "v6.1.0-pc.1");
         assert!(latest_desktop_release(vec![release("v5.0.5-pc.4", false, true)], "6.0.0-pc.1", |_| asset.into()).is_none());
     }
 

@@ -5,14 +5,14 @@
 
 Player de música para **Windows e Android** com cores da capa, letras, filas e efeitos de áudio.
 
-**[Baixar para Windows x64 · Português (Brasil)](https://github.com/multiseada2/lume-player/releases/tag/v5.0.5-pc.4)** · **[Baixar o APK para Android ARM64](https://github.com/multiseada2/lume-player/releases/download/v5.0.0/Lume-5.0.0-arm64.apk)** · [Todas as versões](https://github.com/multiseada2/lume-player/releases)
+**[Baixar para Windows x64 · Português (Brasil)](https://github.com/multiseada2/lume-player/releases/tag/v6.1.0-pc.1)** · **[Baixar o APK para Android ARM64](https://github.com/multiseada2/lume-player/releases/download/v5.0.0/Lume-5.0.0-arm64.apk)** · [Todas as versões](https://github.com/multiseada2/lume-player/releases)
 
 Windows 10/11 x64 · Android 8+ ARM64
 </div>
 
 ## Lume Desktop para Windows
 
-O Lume no PC reúne Spotify e YouTube Music em um executável portátil. Alterne entre os serviços nos temas **Liquid Glass** e **Spotify**. Cada serviço guarda sua fila, a faixa atual e a posição de reprodução.
+O **LUME 6.1** reúne Spotify e YouTube Music no Windows, com instalador e versão portátil. Alterne entre os serviços nos temas **Liquid Glass** e **Spotify**. Cada serviço guarda sua fila, a faixa atual e a posição de reprodução.
 
 | Troca entre Spotify e YouTube Music | Fundo da capa e painel de letras |
 | --- | --- |
@@ -20,11 +20,16 @@ O Lume no PC reúne Spotify e YouTube Music em um executável portátil. Alterne
 
 As demonstrações foram gravadas com dados simulados na versão de desenvolvimento para PC.
 
-- O fundo acompanha as cores da capa. Escolha brilho parado, flutuante ou pulsante.
+- O fundo acompanha as cores da capa. Escolha entre 11 opções de fundo, incluindo Seda, Marés e Floração.
 - Busque dentro de álbuns e playlists, acompanhe as letras disponíveis e abra clipes reconhecidos no YouTube.
-- Compartilhe a reprodução no Discord com capa, ícone do serviço e progresso. A identificação **ADL** depende da configuração do aplicativo Discord.
+- Compartilhe a reprodução no Discord com capa, ícone do serviço e progresso. Ative o compartilhamento em Configurações.
 
-[Guia do desktop e configuração do Discord](desktop/LUME-DESKTOP.md) · [Notas do Lume Desktop 5.0.5](docs/lume/RELEASE-v5.0.5-pc.4.md)
+- Login Google em janela do aplicativo, seleção de canais e sincronização de playlists disponíveis na conta.
+- Pesquisa de vídeos do YouTube em janela própria do Lume e opção de sincronizar clipes identificados pelo catálogo.
+- Transição entre faixas configurável, playlists locais e suporte a imagens GIF e WebP animadas fornecidas pelo serviço.
+- Atualizações verificadas em segundo plano ao abrir e a cada seis horas, com confirmação antes de atualizar. Consulte também **Configurações → Verificar atualizações**.
+
+[Guia do desktop e configuração do Discord](desktop/LUME-DESKTOP.md) · [Notas do LUME 6.1](docs/lume/RELEASE-v6.1.0-pc.1.md)
 
 ## Lume para Android
 

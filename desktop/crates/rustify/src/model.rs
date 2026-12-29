@@ -927,6 +927,7 @@ pub struct View {
     pub playback_effect_name: String,
     #[cfg(windows)]
     pub video_search: String,
+    pub room: crate::room::Room,
     pub animated_avatar: crate::animated_art::AnimatedArt,
     pub animated_art: crate::animated_art::AnimatedArt,
     pub collection_query: String,

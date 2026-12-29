@@ -83,7 +83,7 @@ pub fn choose(ctx: &mut Context) -> Option<Skin> {
     let h = cards_height(w);
     let area = Rect::from_center_size(s.center(), vec2(w, h + 104.));
     region(ctx, "choose-skin", area, |ui| {
-        center(ui, sub(area, 0., 0., w, 44.), "How should Lume look?", 32., Weight::Bold, WHITE);
+        center(ui, sub(area, 0., 0., w, 44.), tr("How should Lume look?"), if w < 540. { 23. } else { 32. }, Weight::Bold, WHITE);
         center(ui, sub(area, 0., 48., w, 24.), tr("You can switch at any time in Settings."), 15., Weight::Regular, MUTED);
         cards(ui, sub(area, 0., 104., w, h), None)
     })

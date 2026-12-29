@@ -236,8 +236,14 @@ impl Setup {
                 ui.ctx.request_repaint();
             }
         }
-        ui.in_rect("desktop", sub(a, 0., 234., w, 32.), |ui| {
-            ui.checkbox(&mut self.desktop, tr("Create a desktop shortcut"));
+        ui.in_rect("desktop", sub(a, 0., 234., w - 234., 32.), |ui| {
+            let label = tr("Create a desktop shortcut");
+            let old = ui.ctx.theme.body_size;
+            let measured = ui.ctx.measure(label, old, Weight::Regular).x.max(1.);
+            ui.ctx.theme.body_size = old * ((ui.available_width() - 34.) / measured).clamp(0.75, 1.);
+            ui.clip = ui.clip.intersect(ui.available());
+            ui.checkbox(&mut self.desktop, label);
+            ui.ctx.theme.body_size = old;
         });
         self.drives.button(
             ui,

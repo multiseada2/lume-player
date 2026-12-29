@@ -788,9 +788,9 @@ impl App for Rustify {
             #[cfg(windows)]
             if let Some(window) = self.window.as_deref() {
                 let videos = Id::new("lume-videos");
-                if ctx.get::<bool>(videos) {
-                    self.clip_sync.browse = true;
-                    ctx.set(videos, false);
+                if let Some(query) = ctx.get::<Option<String>>(videos) {
+                    self.clip_sync.browse = Some(query);
+                    ctx.set(videos, None::<String>);
                 }
                 let clip_key = Id::new("sync-youtube-clip");
                 self.clip_sync.request(ctx.get::<Option<String>>(clip_key));

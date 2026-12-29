@@ -1,4 +1,5 @@
 {
+ "Search YouTube videos": "Szukaj filmów na YouTube",
  "Google sign-in shares the session with Videos. Signing out keeps local history and favorites.": "Filmy korzystają z tej samej sesji Google. Po wylogowaniu lokalna historia i ulubione pozostają.",
  "Silk": "Jedwab",
  "Tides": "Pływy",
@@ -50,7 +51,7 @@
  "YouTube declined playback. Try another track or open the video in YouTube.": "YouTube odmówił odtwarzania. Wybierz inny utwór lub otwórz film w YouTube.",
  "YouTube request limit reached. Try again later.": "Za dużo żądań YouTube. Spróbuj później.",
  "YouTube session expired. Sign in again to access your account.": "Sesja YouTube wygasła. Zaloguj się ponownie.",
- "Crossfade for local files": "Przenikanie plików lokalnych",
+ "Crossfade between tracks": "Przenikanie między utworami",
  "Could not export the local playlist.": "Wyeksportowano lokalną playlistę.",
  "Local playlist exported.": "Nie można wyeksportować playlisty.",
  "Could not import the local playlist.": "Zaimportowano lokalną playlistę.",

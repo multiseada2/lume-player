@@ -1,4 +1,5 @@
 {
+ "Search YouTube videos": "Cari video YouTube",
  "Google sign-in shares the session with Videos. Signing out keeps local history and favorites.": "Sesi Google juga digunakan untuk Video. Riwayat lokal dan favorit tetap ada setelah keluar.",
  "Silk": "Sutra",
  "Tides": "Pasang surut",
@@ -50,7 +51,7 @@
  "YouTube declined playback. Try another track or open the video in YouTube.": "YouTube menolak pemutaran. Coba lagu lain atau buka video di YouTube.",
  "YouTube request limit reached. Try again later.": "Terlalu banyak permintaan YouTube. Coba lagi nanti.",
  "YouTube session expired. Sign in again to access your account.": "Sesi YouTube berakhir. Masuk lagi.",
- "Crossfade for local files": "Pudaran silang berkas lokal",
+ "Crossfade between tracks": "Pudaran silang antar lagu",
  "Could not export the local playlist.": "Playlist lokal diekspor.",
  "Local playlist exported.": "Gagal mengekspor playlist lokal.",
  "Could not import the local playlist.": "Playlist lokal diimpor.",

@@ -936,17 +936,26 @@ impl Desk {
             chips.insert(0, (String::new(), tr("All").into()))
         }
         #[cfg(windows)]
-        if self.is_ytm() {
-            chips.push(("lume:videos".into(), tr("Videos").into()));
+        if self.is_ytm() && id.is_empty() {
+            let area = row(ui, 38.);
+            let button = area.width().min(96.);
+            let input = sub(area, 0., 0., (area.width() - button - 8.).max(1.), 36.);
+            let response = ui.in_rect("video-search", input, |ui| {
+                ui.add(TextEdit::new(&mut self.v.video_search).search()
+                    .hint(tr("Search YouTube videos")).width(input.width()))
+            });
+            self.v.editing |= response.focused;
+            if pill(ui, "video-search-go", sub(area, area.width() - button, 0., button, 36.),
+                tr("Videos"), Some(Icon::YouTubeBrand), false)
+            {
+                ui.ctx.set(Id::new("lume-videos"), Some(self.v.video_search.trim().to_owned()));
+                ui.ctx.request_repaint();
+            }
+            ui.space(8.);
         }
         let labels: Vec<_> = chips.iter().map(|c| c.1.as_str()).collect();
         let active = chips.iter().position(|c| c.0 == id).unwrap_or(0);
         if let Some(n) = self.choices(ui, "facets", &labels, active) {
-            #[cfg(windows)]
-            if chips[n].0 == "lume:videos" {
-                ui.ctx.set(Id::new("lume-videos"), true);
-                return;
-            }
             let target = Route::Home(chips[n].0.clone());
             if let Some(h) = h {
                 self.v.home_prev = Some(h.clone());

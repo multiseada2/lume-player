@@ -767,9 +767,12 @@ impl QueueModel {
                 return Some((next, *blend));
             }
         }
-        if !rustify_core::local_files::is_local_uri(&current.uri)
-            || !rustify_core::local_files::is_local_uri(&next.uri)
-        {
+        let same_source = ["spotify:track:", "ytm:track:"]
+            .iter()
+            .any(|prefix| current.uri.starts_with(prefix) && next.uri.starts_with(prefix))
+            || (rustify_core::local_files::is_local_uri(&current.uri)
+                && rustify_core::local_files::is_local_uri(&next.uri));
+        if !same_source || current.narration.is_some() {
             return None;
         }
         let length_ms = self.local_crossfade_ms.min(current.duration_ms / 3).min(next.duration_ms / 3);
@@ -3195,6 +3198,25 @@ mod blends {
     }
     fn track(id: &str) -> Track {
         Track { uri: format!("spotify:track:{id}"), title: id.into(), playable: true, ..Default::default() }
+    }
+
+    #[test]
+    fn configured_crossfade_accepts_tracks_from_each_service() {
+        for prefix in ["spotify:track:", "ytm:track:"] {
+            let make = |id| Track {
+                uri: format!("{prefix}{id}"),
+                playable: true,
+                duration_ms: 9_000,
+                ..Default::default()
+            };
+            let first = make("first");
+            let mut queue = QueueModel::new();
+            queue.set_context("Test".into(), CONTEXT.into(), vec![first.clone(), make("second")], 0);
+            assert!(queue.next_blend(&first).is_none());
+            queue.local_crossfade_ms = 4_000;
+            let (_, blend) = queue.next_blend(&first).unwrap();
+            assert_eq!((blend.leave_ms, blend.length_ms), (6_000, 3_000));
+        }
     }
 
     #[test]

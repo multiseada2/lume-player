@@ -925,6 +925,9 @@ pub struct View {
     pub youtube_switching_channel: bool,
     pub youtube_login_started: Option<f64>,
     pub playback_effect_name: String,
+    #[cfg(windows)]
+    pub video_search: String,
+    pub animated_avatar: crate::animated_art::AnimatedArt,
     pub animated_art: crate::animated_art::AnimatedArt,
     pub collection_query: String,
     /// When the current UI language was picked, for the fade/slide swap.

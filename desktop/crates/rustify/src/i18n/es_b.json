@@ -1,4 +1,5 @@
 {
+ "Search YouTube videos": "Buscar vídeos en YouTube",
  "Google sign-in shares the session with Videos. Signing out keeps local history and favorites.": "El inicio de sesión de Google también se usa en Vídeos. Al salir se conservan el historial local y los favoritos.",
  "Silk": "Seda",
  "Tides": "Mareas",
@@ -50,7 +51,7 @@
  "YouTube declined playback. Try another track or open the video in YouTube.": "YouTube rechazó la reproducción. Prueba otra pista o abre el video en YouTube.",
  "YouTube request limit reached. Try again later.": "Demasiadas solicitudes a YouTube. Inténtalo más tarde.",
  "YouTube session expired. Sign in again to access your account.": "La sesión de YouTube caducó. Vuelve a iniciar sesión.",
- "Crossfade for local files": "Fundido para archivos locales",
+ "Crossfade between tracks": "Fundido entre canciones",
  "Could not export the local playlist.": "Lista local exportada.",
  "Local playlist exported.": "No se pudo exportar la lista.",
  "Could not import the local playlist.": "Lista local importada.",

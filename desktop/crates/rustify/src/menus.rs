@@ -187,6 +187,8 @@ enum Do {
     OpenUrl(String),
     Next(Menu),
     PlayTrack,
+    #[cfg(windows)]
+    SyncVideo(String),
     SaveLocalAudio(String, crate::local_export::Quality),
     Queue(bool),
     Edit(String),
@@ -324,8 +326,17 @@ impl Desk {
                 let track = (**t).clone();
                 let local = local_files::is_local_uri(&track.uri);
                 list.push(Entry::new(Icon::Play, tr("Play"), Do::PlayTrack));
+                #[cfg(windows)]
+                if track.youtube_clip_url().is_some()
+                    && self.audio.now_playing.as_ref().is_some_and(|current| current.uri == track.uri)
+                {
+                    list.push(Entry::new(Icon::Photo, tr("Sync music video"), Do::SyncVideo(track.uri.clone())));
+                }
                 list.push(Entry::new(Icon::Forward, tr("Play next"), Do::Queue(true)));
                 if local || rustify_core::ytm::is_ytm_uri(&track.uri) {
+                    list.push(Entry::submenu(
+                        Icon::Plus, tr("Add to playlist"), SubKind::Pick(Box::new(track.clone())),
+                    ));
                     let saved = self.saved(&track.uri);
                     list.push(Entry::new(
                         Icon::Heart,
@@ -836,7 +847,21 @@ impl Desk {
     }
 
     fn pick_items(&self, pick: &PickState) -> Vec<LibraryItem> {
-        let source: Vec<LibraryItem> = if pick.folder.is_some() {
+        let local = local_files::is_local_uri(&pick.track.uri) || rustify_core::ytm::is_ytm_uri(&pick.track.uri);
+        let source: Vec<LibraryItem> = if local {
+            self.extra.youtube_playlists.iter().enumerate().map(|(index, list)| LibraryItem {
+                uri: format!("lume:local-playlist:{index}"),
+                kind: LibraryKind::Playlist,
+                name: list.name.clone(),
+                subtitle: String::new(),
+                art: ImageSet::default(),
+                color: None,
+                pinned: false,
+                count: Some(list.tracks.len() as u64),
+                added_at: String::new(),
+                played_at: String::new(),
+            }).collect()
+        } else if pick.folder.is_some() {
             pick.items.clone().unwrap_or_default()
         } else {
             self.library()
@@ -1434,7 +1459,14 @@ impl Desk {
                 PickAction::Add(item, track) => {
                     self.v.submenu = None;
                     ctx.set_focus(None);
-                    if item.kind == LibraryKind::LikedSongs {
+                    if let Some(index) = item.uri.strip_prefix("lume:local-playlist:").and_then(|i| i.parse::<usize>().ok()) {
+                        if let Some(list) = self.extra.youtube_playlists.get_mut(index) {
+                            if !list.tracks.iter().any(|old| old.uri == track.uri) {
+                                list.tracks.push(track);
+                                self.save();
+                            }
+                        }
+                    } else if item.kind == LibraryKind::LikedSongs {
                         if !self.saved(&track.uri) {
                             self.like(ctx, &track);
                         } else {
@@ -1443,6 +1475,13 @@ impl Desk {
                     } else {
                         self.change(ctx, Change::Add(item.uri, track));
                     }
+                }
+                PickAction::Create(track) if local_files::is_local_uri(&track.uri) || rustify_core::ytm::is_ytm_uri(&track.uri) => {
+                    let name = track.title.clone();
+                    self.extra.youtube_playlists.push(GuestPlaylist { name, tracks: vec![track] });
+                    self.v.submenu = None;
+                    ctx.set_focus(None);
+                    self.save();
                 }
                 PickAction::Create(track) => {
                     self.v.create_add_track = Some(track);
@@ -1490,6 +1529,11 @@ impl Desk {
                         self.go(Route::item(&u));
                         self.v.edit_when_ready = Some(u)
                     }
+                }
+                #[cfg(windows)]
+                Do::SyncVideo(uri) => {
+                    ctx.set(Id::new("sync-youtube-clip"), Some(uri));
+                    ctx.request_repaint();
                 }
                 Do::PlayTrack => {
                     if let Song(t, _) = m {

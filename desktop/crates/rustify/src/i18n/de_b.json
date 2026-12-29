@@ -1,4 +1,5 @@
 {
+ "Search YouTube videos": "YouTube-Videos suchen",
  "Google sign-in shares the session with Videos. Signing out keeps local history and favorites.": "Die Google-Anmeldung gilt auch für Videos. Verlauf und Favoriten bleiben nach der Abmeldung lokal erhalten.",
  "Silk": "Seide",
  "Tides": "Gezeiten",
@@ -49,7 +50,7 @@
  "YouTube declined playback. Try another track or open the video in YouTube.": "YouTube hat die Wiedergabe abgelehnt. Anderen Titel wählen oder Video auf YouTube öffnen.",
  "YouTube request limit reached. Try again later.": "Zu viele YouTube-Anfragen. Später erneut versuchen.",
  "YouTube session expired. Sign in again to access your account.": "YouTube-Sitzung abgelaufen. Erneut anmelden.",
- "Crossfade for local files": "Überblenden bei lokalen Dateien",
+ "Crossfade between tracks": "Überblenden zwischen Titeln",
  "Could not export the local playlist.": "Lokale Playlist exportiert.",
  "Local playlist exported.": "Export fehlgeschlagen.",
  "Could not import the local playlist.": "Lokale Playlist importiert.",

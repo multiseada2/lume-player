@@ -166,7 +166,7 @@ pub mod native {
         window: Option<ClipWindow>,
         pending: Option<String>,
         failed: bool,
-        pub browse: bool,
+        pub browse: Option<String>,
     }
 
     impl Clip {
@@ -206,12 +206,26 @@ pub mod native {
                     self.window = None;
                 }
             }
-            if std::mem::take(&mut self.browse) {
+            if let Some(query) = self.browse.take() {
+                let mut destination = reqwest::Url::parse("https://www.youtube.com/").unwrap();
+                if !query.is_empty() {
+                    destination.set_path("/results");
+                    destination
+                        .query_pairs_mut()
+                        .append_pair("search_query", &query);
+                }
                 self.pending = None;
                 if let Some(existing) = self.window.as_ref().filter(|w| w.sync.is_none()) {
+                    if existing.view.load_url(destination.as_str()).is_err() {
+                        self.failed = true;
+                        return false;
+                    }
                     existing.window.set_minimized(false);
                     existing.window.focus_window();
-                } else if self.open(event_loop, login, filter_ads, None).is_err() {
+                } else if self
+                    .open(event_loop, login, filter_ads, None, destination.as_str())
+                    .is_err()
+                {
                     self.failed = true;
                     return false;
                 }
@@ -228,6 +242,7 @@ pub mod native {
                             login,
                             filter_ads,
                             Some((track, audio.playback_generation)),
+                            "",
                         )
                         .is_err()
                     {
@@ -275,13 +290,14 @@ pub mod native {
             login: &mut youtube_login::native::Login,
             filter_ads: bool,
             clip: Option<(&Track, u64)>,
+            destination: &str,
         ) -> Result<(), Box<dyn std::error::Error>> {
             let (url, title) = match clip {
                 Some((track, _)) => (
                     track.youtube_clip_url().ok_or("Missing video")?,
                     track.title.as_str(),
                 ),
-                None => ("https://www.youtube.com/".to_owned(), tr("Videos")),
+                None => (destination.to_owned(), tr("Videos")),
             };
             if !video_navigation(&url) {
                 return Err("Invalid video URL".into());

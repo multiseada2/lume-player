@@ -927,7 +927,11 @@ impl Desk {
             _ => ImageSet::default(),
         };
         let loaded = !art.sources.is_empty() && self.art.picture(ui.ctx, &self.jobs, &art, a.width().max(a.height()), self.extra.artwork).is_some();
-        if loaded {
+        let animated = !self.extra.reduce && !self.extra.eco && !ui.ctx.theme.reduce_motion
+            && self.v.animated_avatar.draw_image(ui, a, &art, &self.jobs.api, true, true);
+        if animated {
+            // The animated avatar already painted the image.
+        } else if loaded {
             self.cover(ui, a, &art, true, Icon::User);
         } else {
             lume_logo(ui, a);

@@ -1694,7 +1694,7 @@ impl Desk {
         let choices = [0, 2_000, 4_000, 8_000, 12_000];
         let labels = [tr("Off"), "2 s", "4 s", "8 s", "12 s"];
         let mut crossfade = choices.iter().position(|&ms| ms == self.extra.local_crossfade_ms).unwrap_or(0);
-        let area = self.setting(ui, tr("Crossfade for local files"));
+        let area = self.setting(ui, tr("Crossfade between tracks"));
         if ui.in_rect("local-crossfade", area, |ui| {
             ComboBox::new(&mut crossfade, &labels).width(area.width()).show(ui)
         }) {

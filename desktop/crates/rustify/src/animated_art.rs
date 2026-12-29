@@ -22,16 +22,33 @@ fn decode(bytes: Vec<u8>) -> Vec<Frame> {
     if bytes.len() > 8 * 1024 * 1024 {
         return Vec::new();
     }
-    let Ok(decoder) = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(bytes)) else {
-        return Vec::new();
+    let input = std::io::Cursor::new(bytes);
+    let frames = match image::guess_format(input.get_ref()) {
+        Ok(image::ImageFormat::Gif) => {
+            let Ok(decoder) = image::codecs::gif::GifDecoder::new(input) else {
+                return Vec::new();
+            };
+            let (w, h) = decoder.dimensions();
+            if w > 1024 || h > 1024 {
+                return Vec::new();
+            }
+            decoder.into_frames()
+        }
+        Ok(image::ImageFormat::WebP) => {
+            let Ok(decoder) = image::codecs::webp::WebPDecoder::new(input) else {
+                return Vec::new();
+            };
+            let (w, h) = decoder.dimensions();
+            if !decoder.has_animation() || w > 1024 || h > 1024 {
+                return Vec::new();
+            }
+            decoder.into_frames()
+        }
+        _ => return Vec::new(),
     };
-    let (width, height) = decoder.dimensions();
-    if !decoder.has_animation() || width > 1024 || height > 1024 {
-        return Vec::new();
-    }
     let mut end = 0.;
-    let mut frames = Vec::new();
-    for frame in decoder.into_frames().take(96) {
+    let mut decoded = Vec::new();
+    for frame in frames.take(96) {
         let Ok(frame) = frame else { return Vec::new() };
         let (num, den) = frame.delay().numer_denom_ms();
         end += (f64::from(num) / f64::from(den).max(1.) / 1000.).clamp(1. / 24., 3.);
@@ -43,7 +60,7 @@ fn decode(bytes: Vec<u8>) -> Vec<Frame> {
             i64::from((256 - rgba.width()) / 2),
             i64::from((256 - rgba.height()) / 2),
         );
-        frames.push(Frame {
+        decoded.push(Frame {
             rgba: square.into_raw(),
             until: end,
         });
@@ -51,7 +68,7 @@ fn decode(bytes: Vec<u8>) -> Vec<Frame> {
             break;
         }
     }
-    frames
+    decoded
 }
 
 impl AnimatedArt {
@@ -73,28 +90,44 @@ impl AnimatedArt {
         api: &rustify_core::ApiClient,
         playing: bool,
     ) -> bool {
-        if track.uri != self.uri {
+        self.draw_image(ui, area, &track.art, api, playing, false)
+    }
+
+    pub fn draw_image(
+        &mut self,
+        ui: &mut Ui,
+        area: Rect,
+        art: &ImageSet,
+        api: &rustify_core::ApiClient,
+        playing: bool,
+        avatar: bool,
+    ) -> bool {
+        let source = art.pick(u32::MAX).unwrap_or_default();
+        if source != self.uri {
             self.clear(ui.ctx);
-            self.uri.clone_from(&track.uri);
-            let Some(url) = track.art.pick(u32::MAX).filter(|source| {
-                reqwest::Url::parse(source).is_ok_and(|url| {
-                    url.scheme() == "https"
-                        && url.port().is_none()
-                        && url.username().is_empty()
-                        && url.password().is_none()
-                        && matches!(
-                            url.host_str(),
-                            Some(
-                                "lh3.googleusercontent.com"
-                                    | "yt3.googleusercontent.com"
-                                    | "yt3.ggpht.com"
-                                    | "i.ytimg.com"
-                            )
-                        )
-                })
-            }) else {
+            self.uri.clone_from(&source);
+            let Ok(parsed) = reqwest::Url::parse(&source) else {
                 return false;
             };
+            if parsed.scheme() != "https"
+                || parsed.port().is_some()
+                || !parsed.username().is_empty()
+                || parsed.password().is_some()
+                || !matches!(
+                    parsed.host_str(),
+                    Some(
+                        "lh3.googleusercontent.com"
+                            | "yt3.googleusercontent.com"
+                            | "yt3.ggpht.com"
+                            | "i.ytimg.com"
+                            | "i.scdn.co"
+                            | "image-cdn-ak.spotifycdn.com"
+                    )
+                )
+            {
+                return false;
+            }
+            let url = source;
             let api = api.clone();
             let (tx, rx) = mpsc::channel();
             self.pending = Some(rx);
@@ -145,8 +178,17 @@ impl AnimatedArt {
             self.index = index;
         }
         if let Some(texture) = self.texture {
-            ui.painter()
-                .image(area, cover_radius(area.width()), texture, UV, Color::WHITE);
+            ui.painter().image(
+                area,
+                if avatar {
+                    area.width() * 0.5
+                } else {
+                    cover_radius(area.width())
+                },
+                texture,
+                UV,
+                Color::WHITE,
+            );
         }
         true
     }

@@ -1479,12 +1479,13 @@ impl Desk {
         if self.is_ytm() {
             group(ui, tr("YouTube Music account"));
             let connected = self.jobs.ytm.session.connected();
-            let label = if connected { tr("Sign out") } else { tr("Sign in with Google") };
+            let pending = self.v.youtube_login_pending;
+            let label = if pending { tr("Loading…") } else if connected { tr("Sign out") } else { tr("Sign in with Google") };
             let area = row(ui, 44.);
-            if pill(ui, "google-account", area, label, None, false) {
+            if pill(ui, "google-account", area, label, None, false) && !pending {
                 if connected {
                     self.sync_youtube_web_session(None, ui.ctx);
-                    ui.ctx.set(Id::new("youtube-video-command"), crate::youtube_video::VideoCommand::ResetSession);
+                    ui.ctx.set(Id::new("youtube-login-command"), crate::youtube_login::LoginCommand::ResetSession);
                 } else {
                     self.sign_in_google(ui.ctx);
                 }

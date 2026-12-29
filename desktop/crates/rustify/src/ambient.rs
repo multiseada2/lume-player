@@ -3,20 +3,26 @@ use super::*;
 use rust_glass::paint::{ImageId, Painter};
 use rustify_player::Spectrum;
 
-pub const MODES: [AmbientMotion; 5] = [
+pub const MODES: [AmbientMotion; 8] = [
     AmbientMotion::Still,
     AmbientMotion::LiveSpectrum,
     AmbientMotion::Wave,
     AmbientMotion::Aurora,
     AmbientMotion::Prism,
+    AmbientMotion::Caustics,
+    AmbientMotion::Nebula,
+    AmbientMotion::Resonance,
 ];
-pub fn names() -> [&'static str; 5] {
+pub fn names() -> [&'static str; 8] {
     [
         tr("Still"),
         tr("Live spectrum"),
         tr("Wave"),
         tr("Aurora"),
         tr("Prism"),
+        tr("Caustics"),
+        tr("Nebula"),
+        tr("Resonance"),
     ]
 }
 #[derive(Default)]
@@ -69,6 +75,7 @@ impl Desk {
                 .bytes()
                 .fold(ctx.frame, |s, b| s.wrapping_mul(31).wrapping_add(b as u64));
             state.mode = next_mode(state.mode, seed);
+            state.seconds = 0.;
             state.levels = [0.; 3];
             state.bass_average = 0.;
             state.beat = 0.;
@@ -172,28 +179,106 @@ fn scene(
             color,
             1.,
         ),
-        AmbientMotion::Wave => glow(
-            0.5 + time.sin() * 0.35,
-            0.5,
-            0.15 + levels[0] * 0.6,
-            1.8,
-            color,
-            1.,
-        ),
-        AmbientMotion::Aurora => {
-            for i in 0..(3 + quality.min(2)) {
+        AmbientMotion::Wave | AmbientMotion::Aurora => {
+            let aurora = mode == AmbientMotion::Aurora;
+            let segments = 20 + usize::from(quality.min(2)) * 8;
+            for (band, tint) in colors.iter().copied().enumerate() {
+                let frequency = 5. + band as f32 * 1.4;
+                let amplitude = 0.045 + levels[band] * 0.14;
+                let center = if aurora { 0.24 } else { 0.68 } + band as f32 * 0.095;
+                let height = |x: f32| {
+                    center
+                        + amplitude
+                            * ((x * frequency + time * 0.8 + band as f32).sin()
+                                + 0.35 * (x * 13. - time * 0.48).sin())
+                };
+                for i in 0..segments {
+                    let from = i as f32 / segments as f32;
+                    let to = (i + 1) as f32 / segments as f32;
+                    out.push(Layer::Line(
+                        point(from, height(from)),
+                        point(to, height(to)),
+                        1. + levels[2] * 4. + if aurora { 2. } else { 0. },
+                        tint.fade(gain * (0.34 + levels[band] * 0.5)),
+                    ));
+                }
+                if aurora {
+                    for i in 0..5 {
+                        let x = i as f32 * 0.25;
+                        out.push(Layer::Glow(
+                            Rect::from_center_size(
+                                point(x, height(x)),
+                                vec2(
+                                    area.width() * 0.45,
+                                    area.height() * (0.21 + levels[band] * 0.12),
+                                ),
+                            ),
+                            tint.fade(gain * 0.55),
+                        ));
+                    }
+                }
+            }
+        }
+        AmbientMotion::Nebula => {
+            for i in 0..(9 + quality.min(2) * 3) {
                 let n = i as f32;
-                for j in 0..5 {
-                    let x = j as f32 / 4.;
-                    glow(
-                        x,
-                        0.28 + (x * 3. + time * 0.5 + n).sin() * (0.06 + levels[0] * 0.2)
-                            + n * 0.12,
-                        0.65,
-                        0.22,
-                        colors[i as usize % 3],
-                        0.48,
-                    );
+                let phase = n * 2.39996 + time * (0.16 + levels[1] * 0.20);
+                let radius = 0.17 + (n * 0.71).sin().abs() * 0.38;
+                glow(
+                    0.65 + phase.cos() * radius,
+                    0.54 + phase.sin() * radius * 0.68,
+                    0.23 + levels[i as usize % 3] * 0.26,
+                    0.32 + levels[0] * 0.20,
+                    colors[i as usize % 3],
+                    0.44,
+                );
+            }
+        }
+        AmbientMotion::Caustics => {
+            let facets = 12 + usize::from(quality.min(2)) * 4;
+            for band in 0..4 {
+                let b = band as f32;
+                let field = |x: f32| {
+                    let phase = x * 11. + b * 1.9 + time * 0.55;
+                    point(x, 0.2 + b * 0.19 + phase.cos() * (0.07 + levels[1] * 0.12))
+                };
+                for i in 0..facets {
+                    let x = i as f32 / facets as f32;
+                    let y = (i + 1) as f32 / facets as f32;
+                    let a = field(x);
+                    let b = field(y);
+                    let shimmer = (x * 16. - time * 0.8 + band as f32).sin().abs();
+                    out.push(Layer::Line(
+                        a,
+                        b,
+                        1. + levels[2] * 4.,
+                        colors[band % 3].fade(gain * (0.24 + shimmer * 0.58)),
+                    ));
+                }
+            }
+        }
+        AmbientMotion::Resonance => {
+            let center = point(0.68, 0.56);
+            let scale = area.width().min(area.height());
+            let segments = 24 + usize::from(quality.min(2)) * 8;
+            for ring in 0..4 {
+                let n = ring as f32;
+                let ring_point = |angle: f32| {
+                    let radius = 0.12
+                        + n * 0.066
+                        + levels[0] * 0.11
+                        + (angle * 5. - time * 1.2 + n).sin() * levels[1] * 0.022;
+                    center + vec2(angle.cos(), angle.sin() * 0.73) * (scale * radius)
+                };
+                for i in 0..segments {
+                    let angle = std::f32::consts::TAU * i as f32 / segments as f32;
+                    let next = std::f32::consts::TAU * (i + 1) as f32 / segments as f32;
+                    out.push(Layer::Line(
+                        ring_point(angle),
+                        ring_point(next),
+                        1. + levels[2] * 3.,
+                        colors[ring % 3].fade(gain * (0.48 + 0.35 * (angle + time).sin())),
+                    ));
                 }
             }
         }

@@ -31,6 +31,7 @@ mod library;
 mod menus;
 mod native;
 mod offline;
+mod local_export;
 mod pages;
 mod playback;
 mod proxy;
@@ -39,6 +40,7 @@ mod session;
 mod setup;
 mod shell;
 mod ambient;
+mod clip_sync;
 mod animated_art;
 mod sidebar;
 mod skin;
@@ -49,7 +51,7 @@ mod tray;
 mod ui_kit;
 mod updater;
 mod worker;
-mod youtube_video;
+mod youtube_login;
 mod installer_payload;
 
 use i18n::{format_count, format_duration_long, label, subtitle, tf, tr};
@@ -108,7 +110,9 @@ struct Rustify {
     start_minimized: bool,
     window: Option<Arc<Window>>,
     #[cfg(windows)]
-    youtube_video: youtube_video::embed::Player,
+    youtube_login: youtube_login::native::Login,
+    #[cfg(windows)]
+    clip_sync: clip_sync::native::Clip,
     auth: Auth,
     /// Whether the last connect attempt started the browser device flow.
     auth_device: bool,
@@ -558,6 +562,23 @@ impl Rustify {
     }
 }
 impl App for Rustify {
+    #[cfg(windows)]
+    fn auxiliary_windows(&mut self, event_loop: &rust_glass::winit::event_loop::ActiveEventLoop) {
+        if let Some(desk) = &self.desk {
+            let audio = desk.player.snapshot();
+            self.clip_sync.service(event_loop, &audio, desk.extra.playback_effects.speed);
+        }
+        if self.youtube_login.service(event_loop) {
+            if let Some(window) = &self.window { window.request_redraw(); }
+        }
+    }
+
+    #[cfg(windows)]
+    fn auxiliary_window_event(&mut self, id: rust_glass::winit::window::WindowId, event: &rust_glass::winit::event::WindowEvent) {
+        self.youtube_login.event(id, event);
+        self.clip_sync.event(id, event);
+    }
+
     fn zoom(&self) -> f32 {
         // Spotify's 100 % is about a step smaller than the glass layout's usual size.
         let usual = if self.skin() == Some(Skin::Spotify) { USUAL * 0.9 } else { USUAL };
@@ -626,7 +647,8 @@ impl App for Rustify {
     fn window_dropped(&mut self) {
         #[cfg(windows)]
         {
-            self.youtube_video = Default::default();
+            self.youtube_login = Default::default();
+            self.clip_sync = Default::default();
         }
         self.window = None;
         self.css.clear_window();
@@ -712,7 +734,8 @@ impl App for Rustify {
         if matches!(phase, WindowPhase::Confirm | WindowPhase::Closing(_)) && self.window_transition(ctx) {
             #[cfg(windows)]
             {
-                self.youtube_video = Default::default();
+                self.youtube_login = Default::default();
+            self.clip_sync = Default::default();
             }
             if let Some(desk) = &mut self.desk {
                 desk.tick(ctx);
@@ -770,18 +793,35 @@ impl App for Rustify {
             }
             #[cfg(windows)]
             if let Some(window) = self.window.as_deref() {
-                let slot = youtube_video::embed::Player::take_slot(ctx);
-                self.youtube_video.update(window, slot, ctx.pixels_per_point);
-                let command=ctx.get::<youtube_video::VideoCommand>(Id::new("youtube-video-command"));
-                ctx.set(Id::new("youtube-video-command"),youtube_video::VideoCommand::None);
-                if self.youtube_video.command(window, command).is_err() {
-                    ctx.toast(Some(Icon::Warning), tr("Couldn’t update the YouTube account. Try again."));
+                let clip_key = Id::new("sync-youtube-clip");
+                self.clip_sync.request(ctx.get::<Option<String>>(clip_key));
+                ctx.set(clip_key, None::<String>);
+                if self.clip_sync.take_error() {
+                    ctx.toast(Some(Icon::Warning), tr("Couldn’t open the music video."));
                 }
-                if d.v.youtube_login_pending {
-                    if let Some(Some(account)) = self.youtube_video.session_cookie(ctx.time) {
-                        d.sync_youtube_web_session(Some(account), ctx);
+                use youtube_login::{native::Outcome, LoginCommand};
+                let key = Id::new("youtube-login-command");
+                self.youtube_login.request(ctx.get::<LoginCommand>(key));
+                ctx.set(key, LoginCommand::None);
+                if let Some(outcome) = self.youtube_login.take_outcome() {
+                    match outcome {
+                        Outcome::Account(account) => {
+                            d.v.youtube_login_started = Some(ctx.time);
+                            d.sync_youtube_web_session(Some(account), ctx);
+                        }
+                        other => {
+                            d.v.youtube_login_pending = false;
+                            d.v.youtube_login_started = None;
+                            let message = match other {
+                                Outcome::Cancelled => "YouTube sign-in was canceled.",
+                                Outcome::Timeout => "YouTube sign-in timed out. Try again.",
+                                _ => "Couldn’t update the YouTube account. Try again.",
+                            };
+                            ctx.toast(Some(Icon::Info), tr(message));
+                        }
                     }
                 }
+                let _ = window;
             }
             d.windows(self.window.as_deref());
             d.copy_debug_info(ctx, self.window.as_deref(), info);
@@ -910,7 +950,9 @@ fn run_app() -> Result<(), String> {
         start_minimized: startup == autostart::Mode::Minimized,
         window: None,
         #[cfg(windows)]
-        youtube_video: Default::default(),
+        youtube_login: Default::default(),
+        #[cfg(windows)]
+        clip_sync: Default::default(),
         auth: Auth::Start(tr("Sign in to listen on this device.")),
         auth_device: false,
         rx: mpsc::channel().1,

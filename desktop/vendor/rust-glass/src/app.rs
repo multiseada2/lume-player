@@ -104,6 +104,10 @@ pub trait App {
     fn minimized_interval(&self) -> Option<Duration> { None }
     /// Service non-visual work at the interval requested above.
     fn minimized_update(&mut self) {}
+    /// Service auxiliary native windows on the same UI thread as the main window.
+    fn auxiliary_windows(&mut self, _event_loop: &ActiveEventLoop) {}
+    fn auxiliary_window_event(&mut self, _id: WindowId, _event: &WindowEvent) {}
+
     /// Retain the host window when native integration needs a live window handle.
     /// Called again when a window that Wayland had to destroy to hide it is back.
     fn host_window(&mut self, window: Arc<Window>) { self.window_created(&window); }
@@ -924,7 +928,9 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
         // The app has shut down, or this is the rest of a window that was destroyed to hide it.
-        if el.exiting() || self.live.as_ref().is_none_or(|l| l.window.id() != id) {
+        if el.exiting() { return; }
+        if self.live.as_ref().is_none_or(|l| l.window.id() != id) {
+            self.app.auxiliary_window_event(id, &ev);
             return;
         }
         if let Some(l) = &mut self.live {
@@ -1058,6 +1064,7 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
         if el.exiting() {
             return;
         }
+        self.app.auxiliary_windows(el);
         let now = Instant::now();
         let hidden = match &self.live {
             Some(l) => l.window.is_minimized() == Some(true) || l.window.is_visible() == Some(false),

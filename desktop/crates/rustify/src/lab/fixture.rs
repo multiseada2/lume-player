@@ -365,7 +365,7 @@ fn build(r: &Route) -> Option<Page> {
             recent_artists: ARTISTS.iter().take(6).map(artist_card).collect(),
             ..Default::default()
         })),
-        Route::Files | Route::GoogleLogin => None,
+        Route::Files => None,
     }
 }
 /// A tempo between 118 and 133 and some key for each song, the same on every run.

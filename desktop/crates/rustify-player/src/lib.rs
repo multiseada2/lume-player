@@ -9,6 +9,7 @@ pub use ab_repeat::{AbRepeat, AbRepeatAction, MIN_AB_GAP_MS};
 
 use loader::{Load, Loaded, Loader};
 pub use rustify_audio::effects::PlaybackEffects;
+pub use rustify_audio::write_local_wav;
 
 use rustify_audio::{DecodedAudio, Player as AudioOutput, StreamDecoder};
 pub use rustify_audio::{EQ_BANDS, EQ_FREQUENCIES, EQ_MAX_DB};

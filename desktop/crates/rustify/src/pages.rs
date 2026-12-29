@@ -190,7 +190,6 @@ impl Desk {
         let covers = matches!((route, p), (Route::Home(_), _) | (_, Some(Page::Library(_) | Page::Search(..) | Page::Recent(_) | Page::Browse(_) | Page::User(_) | Page::Cards(_))));
         let draw = |ui: &mut Ui| match (route, p) {
             (Route::Settings, _) => self.settings(ui),
-            (Route::GoogleLogin, _) if self.is_ytm() => self.youtube_login(ui),
             (Route::Home(id), _) => self.home(ui, route, id, p),
             (_, None) => self.pending(ui, route),
             (Route::Recents(from), Some(Page::Recent(r))) => self.recents(ui, *from, r),
@@ -547,6 +546,7 @@ impl Desk {
     }
     /// One song makes a short page, so it is shown among the rest of its album.
     fn song(&mut self, ui: &mut Ui, t: &Track, alone: Rows) {
+        crate::clip_sync::draw_button(self, ui, t);
         let album = t.album.as_ref().filter(|a| a.uri.starts_with("spotify:album:")).map(|a| Route::item(&a.uri));
         if let Some(r) = &album {
             self.ensure(r)
@@ -921,38 +921,6 @@ impl Desk {
     }
 
     // ----- home, recents, people -----
-
-    fn youtube_login(&mut self, ui: &mut Ui) {
-        ui.space(12.);
-        page_title(ui, tr("Sign in with Google"));
-        if self.v.youtube_login_pending {
-            note(ui,tr("Complete sign-in in the Google page below."));
-            let area=row(ui,36.);
-            if pill(ui,"youtube-cancel-login",area,tr("Cancel"),None,false) {
-                self.v.youtube_login_pending=false;
-                self.v.youtube_login_started=None;
-                self.go(Route::Settings);
-                return;
-            }
-        }
-        if let Some(message)=self.v.youtube_login_error.clone() {
-            note(ui,&message);
-            let area=row(ui,36.);
-            if pill(ui,"youtube-retry-login",area,tr("Try again"),None,false) {
-                self.sign_in_google(ui.ctx);
-            }
-        }
-        #[cfg(windows)] if self.v.youtube_login_pending {
-            ui.ctx.request_repaint_after(std::time::Duration::from_millis(500));
-            let target = crate::youtube_video::GOOGLE_LOGIN.to_owned();
-            let height = (ui.clip.bottom() - ui.cursor.y - ui.spacing - 2.).max(0.);
-            let bounds = row(ui, height);
-            if bounds.width() >= 150. && bounds.height() >= 120. && bounds.top() >= ui.clip.top()
-                && bounds.bottom() <= ui.clip.bottom()+1. && self.v.menu.is_none() {
-                ui.ctx.set(Id::new(crate::youtube_video::embed::SLOT), Some((target,bounds)));
-            }
-        }
-    }
 
     fn home(&mut self, ui: &mut Ui, route: &Route, id: &str, p: Option<&Page>) {
         let h = match p {

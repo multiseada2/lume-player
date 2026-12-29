@@ -682,7 +682,11 @@ impl Desk {
                     self.reload(Route::Profile);
                 }
             },
-            Err(_)=>ctx.toast(Some(Icon::Warning),tr("Couldn’t update the YouTube account. Try again.")),
+            Err(_) => {
+                self.v.youtube_login_pending = false;
+                self.v.youtube_login_started = None;
+                ctx.toast(Some(Icon::Warning), tr("Couldn’t update the YouTube account. Try again."));
+            },
         }
     }
     pub fn shutdown(&mut self, ctx: &mut Context) {
@@ -708,7 +712,6 @@ impl Desk {
         }
     }
     pub fn reload(&mut self, r: Route) {
-        if r == Route::GoogleLogin { return; }
         if matches!(r, Route::Recents(0)) && self.is_ytm() {
             let items: Vec<_> = self.extra.played.iter()
                 .filter(|item| rustify_core::ytm::is_ytm_uri(&item.uri))
@@ -735,7 +738,7 @@ impl Desk {
         self.jobs.load(r, self.serial)
     }
     pub fn ensure(&mut self, r: &Route) {
-        if !matches!(r, Route::Settings | Route::GoogleLogin)
+        if !matches!(r, Route::Settings)
             && !self.pages.contains_key(r)
             && !self.loading.contains_key(r)
             && !self.errors.contains_key(r)
@@ -779,7 +782,6 @@ impl Desk {
         self.v.selection_anchor = None;
         self.v.search_history_open = false;
         self.v.collection_query.clear();
-        if r!=Route::GoogleLogin {self.v.youtube_login_pending=false;}
         self.v.editing = false;
         self.v.expanded = false;
         self.uncover();
@@ -1824,9 +1826,11 @@ impl Desk {
         }
     }
     pub fn tick(&mut self, ctx: &mut Context) {
-        if self.v.youtube_login_pending && self.v.youtube_login_started.is_some_and(|start|ctx.time-start>=120.) {
+        if self.v.youtube_login_pending && self.v.youtube_login_started.is_some_and(|start|ctx.time-start>=45.) {
             self.v.youtube_login_pending=false;
-            self.v.youtube_login_error=Some(tr("YouTube sign-in timed out. Try again.").into());
+            self.v.youtube_login_started = None;
+            self.sync_youtube_web_session(None, ctx);
+            ctx.toast(Some(Icon::Warning), tr("YouTube sign-in timed out. Try again."));
             ctx.request_repaint();
         }
         if self.is_ytm() && self.jobs.ytm.session.connected() && ctx.time>=self.v.youtube_sync_due {
@@ -1972,7 +1976,8 @@ impl Desk {
                                 if youtube && self.v.youtube_login_pending && !user.username.is_empty() {
                                     self.v.youtube_login_pending=false;
                                     self.v.youtube_login_started=None;
-                                    if self.route==Route::GoogleLogin { self.go(Route::library()); }
+                                    ctx.toast(Some(Icon::User), &user.display_name);
+                                    if self.is_ytm() { self.go(Route::library()); }
                                 }
                                 self.art.preload_avatar(ctx, &self.jobs, &user.avatar, self.extra.artwork);
                                 if !self.is_ytm() && self.jobs.user != user.username && !user.username.is_empty() {
@@ -2064,7 +2069,11 @@ impl Desk {
                         Err(e) => {
                             if youtube && r==Route::Profile && self.v.youtube_login_pending {
                                 self.v.youtube_login_pending=false;
-                                self.v.youtube_login_error=Some(tr("Couldn’t update the YouTube account. Try again.").into());
+                                self.v.youtube_login_started = None;
+                                self.sync_youtube_web_session(None, ctx);
+                                ctx.toast(Some(Icon::Warning), tr("Couldn’t update the YouTube account. Try again."));
+                                ctx.request_repaint();
+                                continue;
                             }
                             if self.v.edit_when_ready.as_deref() == Some(r.uri()) {
                                 self.v.edit_when_ready = None;
@@ -2231,6 +2240,12 @@ impl Desk {
                 }
                 Event::ExportProgress(id, title, done, total) => {
                     self.export_progress(ctx, id, &title, done, total);
+                }
+                Event::LocalAudioSaved(result) => {
+                    match result {
+                        Ok(name) => ctx.toast(Some(Icon::Download), &tf("Saved {name}", &[("name", &name)])),
+                        Err(_) => ctx.toast(Some(Icon::Warning), tr("Couldn’t save the local audio.")),
+                    }
                 }
                 Event::ExportDone(id, outcome) => {
                     self.export_done(ctx, id, outcome);

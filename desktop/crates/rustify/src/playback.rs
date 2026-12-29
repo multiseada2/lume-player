@@ -790,11 +790,9 @@ impl Desk {
     pub fn sign_in_google(&mut self, ctx: &mut Context) {
         #[cfg(windows)]
         {
-            self.go(Route::GoogleLogin);
             self.v.youtube_login_pending = true;
-            self.v.youtube_login_started = Some(ctx.time);
-            self.v.youtube_login_error = None;
-            ctx.set(Id::new("youtube-video-command"), crate::youtube_video::VideoCommand::RestartLogin);
+            self.v.youtube_login_started = None;
+            ctx.set(Id::new("youtube-login-command"), crate::youtube_login::LoginCommand::Open);
             ctx.request_repaint();
         }
         #[cfg(not(windows))]
@@ -837,6 +835,13 @@ impl Desk {
                 self.volume(ui, sub(a, 6., 3., a.width() - 16., 34.))
             }
             let audio = self.audio.clone();
+            #[cfg(windows)]
+            if let Some(track) = audio.now_playing.as_ref().filter(|track| track.youtube_clip_url().is_some()) {
+                if ui.add(MenuItem::new(tr("Sync music video")).icon(Icon::Photo)).clicked() {
+                    ui.ctx.set(Id::new("sync-youtube-clip"), Some(track.uri.clone()));
+                    close = true;
+                }
+            }
             if width < 560. && audio.context_uri != rustify_core::dj::URI {
                 if ui.add(MenuItem::new(tr("Shuffle")).icon(Icon::Shuffle).checked(audio.shuffle)).clicked() {
                     self.toggle_shuffle_active()

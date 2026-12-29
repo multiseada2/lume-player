@@ -2,6 +2,8 @@
 
 pub mod eq;
 pub mod effects;
+mod export;
+pub use export::write_local_wav;
 pub mod flac;
 pub mod growing;
 pub mod local;

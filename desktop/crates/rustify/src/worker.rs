@@ -52,6 +52,7 @@ pub enum Event {
     DownloadDone(String, DownloadOutcome),
     ExportProgress(u64, String, usize, usize),
     ExportDone(u64, ExportOutcome),
+    LocalAudioSaved(Result<String, String>),
     ProfileSaved(String, String, Result<(), ()>),
     PickedDownloadFolder(Option<String>),
     PickedCover(String, Option<String>),
@@ -360,7 +361,7 @@ impl Jobs {
                 Page::Lyrics(ytm::lyrics::load_ytm_lyrics(&self.ytm, known.as_ref(), u).await?)
             }
             Route::Lyrics(u) => Page::Lyrics(lyrics::load_lyrics(api, u).await?),
-            Route::Cards(_) | Route::GoogleLogin => {
+            Route::Cards(_) => {
                 return Err(SpotifyError::Status {
                     status: 200,
                     body: "card pages are local".into(),

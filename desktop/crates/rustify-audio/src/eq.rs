@@ -382,11 +382,7 @@ impl EqRuntime {
         } else {
             1.
         };
-        let wanted_effect = if cfg.enabled {
-            cfg.effect
-        } else {
-            EqEffect::None
-        };
+        let wanted_effect = cfg.effect;
         let active_effect = wanted_effect;
         let effect_mix = if active_effect == EqEffect::None { 0. } else { 1. };
         let mut rt = Self {
@@ -435,11 +431,7 @@ impl EqRuntime {
                 } else {
                     1.
                 };
-                self.wanted_effect = if cfg.enabled {
-                    cfg.effect
-                } else {
-                    EqEffect::None
-                };
+                self.wanted_effect = cfg.effect;
                 self.version = ver;
             }
         }
@@ -814,9 +806,9 @@ mod tests {
     }
 
     #[test]
-    fn underwater_muffles_highs_and_bypasses_smoothly() {
+    fn underwater_muffles_highs_with_eq_bands_off_and_bypasses_smoothly() {
         let eq = Arc::new(EqShared::new());
-        let mut cfg = EqConfig::basic(true, [0.; 6]);
+        let mut cfg = EqConfig::basic(false, [0.; 6]);
         cfg.preamp = Some(0.);
         cfg.effect = EqEffect::Underwater;
         eq.configure(cfg);

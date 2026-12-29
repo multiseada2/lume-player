@@ -12,7 +12,6 @@ pub enum Route {
     Item(String, u64),
     Recents(u64),
     Files,
-    GoogleLogin,
     Settings,
     Profile,
     Lyrics(String),
@@ -510,6 +509,9 @@ pub enum AmbientMotion {
     Aurora,
     LiquidInk,
     Prism,
+    Caustics,
+    Nebula,
+    Resonance,
     Constellation,
     Vinyl,
     #[default]
@@ -518,7 +520,7 @@ pub enum AmbientMotion {
 
 impl AmbientMotion {
     pub fn migrated(self)->Self {
-        match self { Self::Still|Self::LiveSpectrum|Self::Wave|Self::Aurora|Self::Prism=>self,_=>Self::LiveSpectrum }
+        match self { Self::Still|Self::LiveSpectrum|Self::Wave|Self::Aurora|Self::Prism|Self::Caustics|Self::Nebula|Self::Resonance=>self,_=>Self::LiveSpectrum }
     }
 }
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -926,7 +928,6 @@ pub struct View {
     pub youtube_sync_due: f64,
     pub youtube_login_pending: bool,
     pub youtube_login_started: Option<f64>,
-    pub youtube_login_error: Option<String>,
     pub playback_effect_name: String,
     pub animated_art: crate::animated_art::AnimatedArt,
     pub collection_query: String,

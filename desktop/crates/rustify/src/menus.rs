@@ -187,6 +187,7 @@ enum Do {
     OpenUrl(String),
     Next(Menu),
     PlayTrack,
+    SaveLocalAudio(String, crate::local_export::Quality),
     Queue(bool),
     Edit(String),
     Pin(String, bool),
@@ -354,6 +355,11 @@ impl Desk {
                     }
                 }
                 list.push(Entry::new(Icon::Queue, tr("Add to queue"), Do::Queue(false)));
+                if local {
+                    for quality in crate::local_export::Quality::ALL {
+                        list.push(Entry::new(Icon::Download, quality.label(), Do::SaveLocalAudio(track.uri.clone(), quality)));
+                    }
+                }
                 if !local && offline::can_download(&track) {
                     if self
                         .download
@@ -1459,6 +1465,7 @@ impl Desk {
                 Do::Change(Change::Like(t, _)) => self.like(ctx, &t),
                 Do::Change(c) => self.change(ctx, c),
                 Do::Open(r) => self.go(r),
+                Do::SaveLocalAudio(uri, quality) => self.save_local_audio(ctx, uri, quality),
                 Do::Copy(u) => copy(ctx, &u),
                 Do::Share(u) => copy(ctx, &u),
                 Do::OpenUrl(u) => ctx

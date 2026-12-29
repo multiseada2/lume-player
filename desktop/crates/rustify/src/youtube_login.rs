@@ -11,20 +11,33 @@ fn account_context(raw: &str) -> Option<(bool, u8, Option<String>)> {
 // An existing cookie can belong to a different account in the chooser.
 #[cfg(any(windows, test))]
 fn fresh_session(before: &Option<Option<String>>, cookie: &str) -> bool {
-    let signed_id = |value: &str| value.split(';').map(str::trim)
-        .find_map(|pair| pair.strip_prefix("SAPISID=")
-            .or_else(|| pair.strip_prefix("__Secure-1PAPISID="))
-            .or_else(|| pair.strip_prefix("__Secure-3PAPISID=")))
-        .map(str::to_owned);
-    let Some(current) = signed_id(cookie) else { return false };
-    before.as_ref().is_some_and(|prior| prior.as_deref().and_then(signed_id).as_ref() != Some(&current))
+    let signed_id = |value: &str| {
+        value
+            .split(';')
+            .map(str::trim)
+            .find_map(|pair| {
+                pair.strip_prefix("SAPISID=")
+                    .or_else(|| pair.strip_prefix("__Secure-1PAPISID="))
+                    .or_else(|| pair.strip_prefix("__Secure-3PAPISID="))
+            })
+            .map(str::to_owned)
+    };
+    let Some(current) = signed_id(cookie) else {
+        return false;
+    };
+    before
+        .as_ref()
+        .is_some_and(|prior| prior.as_deref().and_then(signed_id).as_ref() != Some(&current))
 }
 
 #[test]
 fn first_login_can_finish_during_google_redirect() {
     assert!(fresh_session(&Some(None), "SAPISID=new"));
     assert!(!fresh_session(&None, "SAPISID=new"));
-    assert!(!fresh_session(&Some(Some("SAPISID=old; SIDCC=a".into())), "SAPISID=old; SIDCC=b"));
+    assert!(!fresh_session(
+        &Some(Some("SAPISID=old; SIDCC=a".into())),
+        "SAPISID=old; SIDCC=b"
+    ));
 }
 #[cfg(test)]
 #[test]
@@ -81,6 +94,7 @@ pub mod native {
         window: Window,
         started: Instant,
         ready: Receiver<()>,
+        redirect: Receiver<String>,
         has_content: bool,
         returned: Option<(String, Instant)>,
         context_reply: Option<Receiver<String>>,
@@ -148,7 +162,11 @@ pub mod native {
             }
         }
 
-        pub fn service(&mut self, event_loop: &ActiveEventLoop, client: Option<&rustify_core::YtmClient>) -> bool {
+        pub fn service(
+            &mut self,
+            event_loop: &ActiveEventLoop,
+            client: Option<&rustify_core::YtmClient>,
+        ) -> bool {
             match std::mem::take(&mut self.command) {
                 super::LoginCommand::None => {}
                 super::LoginCommand::Open => {
@@ -168,6 +186,9 @@ pub mod native {
                 }
             }
             if let Some(window) = self.window.as_mut() {
+                if let Ok(url) = window.redirect.try_recv() {
+                    let _ = window.webview.load_url(&url);
+                }
                 window.has_content |= window.ready.try_recv().is_ok();
                 if !window.has_content && window.started.elapsed() >= Duration::from_secs(22) {
                     self.window = None;
@@ -198,6 +219,7 @@ pub mod native {
             )?;
             let context = self.web_context();
             let (loaded, ready) = mpsc::channel();
+            let (navigate, redirect) = mpsc::sync_channel(1);
             let bounds = client_bounds(window.inner_size());
             let webview = WebViewBuilder::new_with_web_context(context)
                 .with_devtools(false)
@@ -207,7 +229,12 @@ pub mod native {
                 .with_focused(false)
                 .with_background_color((255, 255, 255, 255))
                 .with_navigation_handler(|url| allowed_navigation(&url))
-                .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                .with_new_window_req_handler(move |url, _| {
+                    if url != "about:blank" && allowed_navigation(&url) {
+                        let _ = navigate.try_send(url);
+                    }
+                    NewWindowResponse::Deny
+                })
                 .with_initialization_script(
                     r#"document.addEventListener('DOMContentLoaded', () => {
                     if (location.protocol === 'https:' && document.body?.childElementCount > 0)
@@ -240,6 +267,7 @@ pub mod native {
                 window,
                 started: now,
                 ready,
+                redirect,
                 has_content: false,
                 returned: None,
                 context_reply: None,
@@ -293,7 +321,11 @@ pub mod native {
                 self.routing = None;
                 self.context_reply = None;
             }
-            if music_page && self.routing.is_none() && self.context_reply.is_none() && self.checked.elapsed() >= Duration::from_millis(750) {
+            if music_page
+                && self.routing.is_none()
+                && self.context_reply.is_none()
+                && self.checked.elapsed() >= Duration::from_millis(750)
+            {
                 let (tx, rx) = mpsc::channel();
                 let script = r#"(()=>{const c=window.ytcfg;if(!c?.get)return null;return [c.get('LOGGED_IN'),Number(c.get('SESSION_INDEX')||0),c.get('DELEGATED_SESSION_ID')||null]})()"#;
                 let _ = self
@@ -342,8 +374,13 @@ pub mod native {
                             self.verified = Some(rx);
                             self.checked = Instant::now();
                             tokio::spawn(async move {
-                                let result = tokio::time::timeout(Duration::from_secs(8),
-                                    rustify_core::ytm::catalog::verify_account_channel(&client, &account)).await;
+                                let result = tokio::time::timeout(
+                                    Duration::from_secs(8),
+                                    rustify_core::ytm::catalog::verify_account_channel(
+                                        &client, &account,
+                                    ),
+                                )
+                                .await;
                                 let _ = tx.send(matches!(result, Ok(Ok(()))).then_some(account));
                             });
                         }
@@ -357,7 +394,9 @@ pub mod native {
                     _ => self.cookie_reply = None,
                 }
             }
-            if (self.routing.is_some() || elapsed >= Duration::from_secs(2) || self.started.elapsed() >= Duration::from_secs(4))
+            if (self.routing.is_some()
+                || elapsed >= Duration::from_secs(2)
+                || self.started.elapsed() >= Duration::from_secs(4))
                 && self.checked.elapsed() >= Duration::from_millis(750)
             {
                 self.checked = Instant::now();
@@ -463,18 +502,20 @@ pub fn allowed_navigation(raw: &str) -> bool {
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
-        && matches!(
-            url.host_str(),
-            Some(
-                "www.youtube.com"
-                    | "youtube.com"
-                    | "music.youtube.com"
-                    | "accounts.google.com"
-                    | "accounts.youtube.com"
-                    | "consent.youtube.com"
-                    | "consent.google.com"
-            )
-        )
+        && (matches!(url.host_str(), Some("www.google.com.br" | "www.google.com"))
+            && url.path() == "/accounts/SetSID"
+            || matches!(
+                url.host_str(),
+                Some(
+                    "www.youtube.com"
+                        | "youtube.com"
+                        | "music.youtube.com"
+                        | "accounts.google.com"
+                        | "accounts.youtube.com"
+                        | "consent.youtube.com"
+                        | "consent.google.com"
+                )
+            ))
 }
 pub fn destination(raw: &str) -> Option<String> {
     allowed_navigation(raw).then(|| raw.to_owned())
@@ -488,12 +529,15 @@ mod navigation_tests {
             "https://www.youtube.com/",
             "https://www.youtube.com/results?search_query=test",
             "https://accounts.google.com/ServiceLogin",
+            "https://www.google.com.br/accounts/SetSID",
             "https://accounts.youtube.com/accounts/SetSID",
         ] {
             assert!(destination(url).is_some());
         }
         for url in [
             "http://youtube.com",
+            "https://www.google.com.br/search",
+            "https://www.google.com.br.example.org/accounts/SetSID",
             "https://youtube.com.evil.example",
             "https://accounts.youtube.com.evil.example/accounts/SetSID",
             "https://accounts.youtube.com@evil.example/accounts/SetSID",

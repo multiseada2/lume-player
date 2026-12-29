@@ -43,6 +43,8 @@ function Start-Lume($hash) {
         if ($p.HasExited) { Get-Content stderr.txt -Tail 10; throw "Exit $($p.ExitCode)" }
         if ($p.MainWindowHandle -ne 0) { break }
     }
+    Start-Sleep -Milliseconds 300
+    $p.Refresh()
     $script:h = $p.MainWindowHandle
     [void][QA]::SetForegroundWindow($h)
 }
@@ -54,13 +56,19 @@ $p.WaitForExit()
 Start-Lume '5bd0e9a40b86cf694928aaed55bbd68f53543b8bf6043f7fd74a9a31f6fbee5e'
 Start-Sleep -Milliseconds 900
 Capture-Lume 'intro'
+Start-Sleep 2
+$p.Refresh()
+$h = $p.MainWindowHandle
 [void][QA]::MoveWindow($h,0,0,1180,740,$true)
 Start-Sleep 9
 Capture-Lume 'wide'
+Start-Sleep 2
+$p.Refresh()
+$h = $p.MainWindowHandle
 [void][QA]::MoveWindow($h,0,0,680,660,$true)
 Start-Sleep 4
 Capture-Lume 'compact'
-[void][QA]::PostMessage($h,16,0,0)
+[void][QA]::PostMessage($p.MainWindowHandle,16,0,0)
 Start-Sleep 3
 Capture-Lume 'exit'
 if (!$p.HasExited) { $p.Kill() }
@@ -68,19 +76,31 @@ $p.WaitForExit()
 foreach ($skin in @('Glass','Spotify')) {
     @{language='pt-br';service='YouTubeMusic';skin=$skin;discord=$false} | ConvertTo-Json | Set-Content "$profileDir/interface.json" -Encoding ascii
     Start-Lume '5bd0e9a40b86cf694928aaed55bbd68f53543b8bf6043f7fd74a9a31f6fbee5e'
-    [void][QA]::MoveWindow($h,0,0,1180,740,$true)
+    Start-Sleep 2
+$p.Refresh()
+$h = $p.MainWindowHandle
+[void][QA]::MoveWindow($h,0,0,1180,740,$true)
     Start-Sleep 10
     Capture-Lume "$skin-wide"
-    if ([QA]::GetForegroundWindow() -eq $h) {
-        [Windows.Forms.SendKeys]::SendWait('q')
+    foreach ($item in @('queue','lyrics','close')) {
+        $p.Refresh()
+        $h = $p.MainWindowHandle
+        [void][QA]::SetForegroundWindow($h)
+        $vk,$sc = switch ($item) {
+          'queue' {81,16}
+          'lyrics' {76,38}
+          'close' {27,1}
+        }
+        [void][QA]::PostMessage($h,256,$vk,(1+65536*$sc))
+        Start-Sleep -Milliseconds 100
+        [void][QA]::PostMessage($h,257,$vk,(-1073741823+65536*$sc))
         Start-Sleep 2
-        Capture-Lume "$skin-queue"
-        [Windows.Forms.SendKeys]::SendWait('l')
-        Start-Sleep 2
-        Capture-Lume "$skin-lyrics"
-        [Windows.Forms.SendKeys]::SendWait('{ESC}')
+        if ($item -ne 'close') { Capture-Lume "$skin-$item" }
     }
-    [void][QA]::MoveWindow($h,0,0,680,660,$true)
+    Start-Sleep 2
+$p.Refresh()
+$h = $p.MainWindowHandle
+[void][QA]::MoveWindow($h,0,0,680,660,$true)
     Start-Sleep 4
     Capture-Lume "$skin-compact"
     if (!$p.HasExited) { $p.Kill() }

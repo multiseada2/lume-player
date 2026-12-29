@@ -2351,8 +2351,6 @@ impl Desk {
             self.v.finished = self.local.finished_serial;
             self.v.seek = None
         }
-        self.room_tick();
-        if self.v.room.active() { ctx.request_repaint_after(Duration::from_millis(250)); }
         self.sync_discord();
         self.sync_tray();
         if ctx.time > 0.5 {

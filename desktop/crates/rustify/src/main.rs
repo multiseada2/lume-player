@@ -16,7 +16,6 @@ mod instance;
 #[cfg(feature = "lab")]
 mod lab;
 mod media;
-mod room;
 mod mini;
 mod mixer;
 mod mix_ui;
@@ -629,7 +628,6 @@ impl App for Rustify {
                 d.audio = a;
             }
             d.sleep_poll(None);
-            d.room_tick();
             d.sync_discord();
             d.sync_tray();
         }

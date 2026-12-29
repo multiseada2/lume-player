@@ -923,7 +923,6 @@ impl Desk {
     // ----- home, recents, people -----
 
     fn home(&mut self, ui: &mut Ui, route: &Route, id: &str, p: Option<&Page>) {
-        if self.is_ytm() && id.is_empty() { self.room_controls(ui); }
         let h = match p {
             Some(Page::Home(h)) => Some(h),
             _ => None,

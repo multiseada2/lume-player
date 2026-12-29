@@ -54,6 +54,7 @@ impl Desk {
         let slide = |ctx: &mut Context, name: &str, on: bool| ctx.animate_bool(Id::new(name), on, SLIDE).clamp(0., 1.);
         let fold = slide(ctx, "library-fold", self.v.rail);
         let expand = slide(ctx, "expand", self.v.expanded);
+        let lyrics = slide(ctx, "lyrics-page-open", lyrics_mode && song.is_some());
 
         let (top, bottom) = (strip + TOP, s.bottom() - BAR);
         let h = bottom - top;
@@ -108,13 +109,17 @@ impl Desk {
             } else {
                 main.shrink2(vec2(if css::spotify() { SIDE + 24. } else { SIDE }, 0.))
             };
-            match song.as_ref().filter(|_| lyrics_mode) {
-                Some(song) => self.lyrics_page(ctx, main, song, 1. - expand),
-                None => self.content(ctx, body, (1. - expand * 2.).max(0.), (SIDE, 32.), (SIDE, 32.), (0., 0.), 1., 0.),
+            // One active surface at a time keeps clicks off the outgoing page.
+            if let Some(song) = song.as_ref().filter(|_| lyrics > 0.5) {
+                let shown = 2. * lyrics - 1.;
+                self.lyrics_page(ctx, main, song, (1. - expand) * shown, 24. * (1. - shown));
+            } else {
+                let shown = (1. - 2. * lyrics).max(0.);
+                self.content(ctx, body, (1. - expand * 2.).max(0.) * shown, (SIDE, 32.), (SIDE, 32.), (0., 0.), 1., 0.);
             }
             // After the page, whose scroll position it follows. It lies in the background all the same.
             self.page_panel(ctx, main, 1. - expand, glow);
-            self.profile_sticky(ctx, main, 1. - expand);
+            if lyrics <= 0.001 { self.profile_sticky(ctx, main, 1. - expand); }
             self.v.page_targets = self.v.right_targets.len();
         } else {
             self.v.page_targets = 0;
@@ -379,13 +384,14 @@ impl Desk {
         let shift = self.spotify_rail_download(ui, a);
         self.items(ui, Rect { min: vec2(a.left(), a.top() + 60. + shift), max: a.max }, true)
     }
-    fn lyrics_page(&mut self, ctx: &mut Context, a: Rect, song: &Track, shown: f32) {
+    fn lyrics_page(&mut self, ctx: &mut Context, a: Rect, song: &Track, shown: f32, offset: f32) {
         let color = self.cover_color(Some((&song.art, song.color)));
         region(ctx, "lyrics-page", a, |ui| {
             ui.opacity = shown;
             ui.painter().fill(a, 8., color);
             let pad = if a.width() < 700. { 24. } else { 64. };
-            self.verse(ui, a.shrink2(vec2(pad, 16.)), song, self.audio.position_ms, true);
+            ui.enabled = self.v.pane == Pane::Lyrics;
+            self.verse(ui, a.shrink2(vec2(pad, 16.)).translate(vec2(offset, 0.)), song, self.audio.position_ms, true);
             if icon(ui, "close-lyrics", sub(a, a.width() - 48., 12., 36., 36.), Icon::Close, tr("Close panel"), false) {
                 self.v.pane = Pane::None
             }

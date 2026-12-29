@@ -1,4 +1,9 @@
 {
+ "Google sign-in shares the session with Videos. Signing out keeps local history and favorites.": "Die Google-Anmeldung gilt auch für Videos. Verlauf und Favoriten bleiben nach der Abmeldung lokal erhalten.",
+ "Silk": "Seide",
+ "Tides": "Gezeiten",
+ "Bloom": "Blüte",
+ "Filter video ads on next open": "Videowerbung ab nächstem Öffnen filtern",
  "Couldn’t open the video player.": "Videoplayer konnte nicht geöffnet werden.",
  "YouTube channel": "YouTube channel",
  "Refresh channels": "Refresh channels",

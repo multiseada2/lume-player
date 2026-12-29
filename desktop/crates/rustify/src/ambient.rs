@@ -3,7 +3,7 @@ use super::*;
 use rust_glass::paint::{ImageId, Painter};
 use rustify_player::Spectrum;
 
-pub const MODES: [AmbientMotion; 8] = [
+pub const MODES: [AmbientMotion; 11] = [
     AmbientMotion::Still,
     AmbientMotion::LiveSpectrum,
     AmbientMotion::Wave,
@@ -12,8 +12,11 @@ pub const MODES: [AmbientMotion; 8] = [
     AmbientMotion::Caustics,
     AmbientMotion::Nebula,
     AmbientMotion::Resonance,
+    AmbientMotion::Silk,
+    AmbientMotion::Tides,
+    AmbientMotion::Bloom,
 ];
-pub fn names() -> [&'static str; 8] {
+pub fn names() -> [&'static str; 11] {
     [
         tr("Still"),
         tr("Live spectrum"),
@@ -23,6 +26,9 @@ pub fn names() -> [&'static str; 8] {
         tr("Caustics"),
         tr("Nebula"),
         tr("Resonance"),
+        tr("Silk"),
+        tr("Tides"),
+        tr("Bloom"),
     ]
 }
 #[derive(Default)]
@@ -75,7 +81,7 @@ impl Desk {
                 .bytes()
                 .fold(ctx.frame, |s, b| s.wrapping_mul(31).wrapping_add(b as u64));
             state.mode = next_mode(state.mode, seed);
-            state.seconds = 0.;
+            // Preserve the phase through track changes while the artwork tint blends.
             state.levels = [0.; 3];
             state.bass_average = 0.;
             state.beat = 0.;
@@ -90,11 +96,15 @@ impl Desk {
         let live = self.local.is_playing() && !remote;
         let moving = mode != AmbientMotion::Still && live;
         if moving && ctx.time - state.sampled >= 0.033 {
+            let mut sample = [0.; 3];
             state.spectrum.get_or_insert_with(Default::default).read(
                 self.player.equalizer(),
                 &[30., 250., 4000., 16000.],
-                &mut state.levels,
+                &mut sample,
             );
+            for (level, value) in state.levels.iter_mut().zip(sample) {
+                *level += (value.clamp(0., 1.) - *level) * 0.18;
+            }
             let bass = state.levels[0];
             if bass > state.bass_average * 1.18 + 0.04 {
                 state.beat = 1.;
@@ -106,7 +116,7 @@ impl Desk {
             state.beat = (state.beat - ctx.dt * 3.).max(0.);
             let energy = state.levels.iter().sum::<f32>() / 3.;
             state.seconds += ctx.dt.min(1. / 24.)
-                * energy
+                * (0.32 + 0.68 * energy)
                 * [0.35, 0.65, 1.][self.extra.ambient_speed.min(2) as usize];
             ctx.request_repaint_after(Duration::from_millis(33));
         }
@@ -219,10 +229,62 @@ fn scene(
                 }
             }
         }
+        AmbientMotion::Silk => {
+            // Overlapping, slowly folding satin bands.
+            let count = 8 + usize::from(quality.min(2)) * 4;
+            for (band, tint) in colors.into_iter().enumerate() {
+                let phase = time * 0.74 + band as f32 * 1.7;
+                for i in 0..=count {
+                    let x = i as f32 / count as f32;
+                    let y =
+                        0.48 + 0.25 * (x * 4.6 + phase).sin() + 0.09 * (x * 8. - time * 0.43).cos();
+                    glow(
+                        x,
+                        y,
+                        3.8 / count as f32,
+                        0.54 + 0.24 * (phase + x * 5.).cos(),
+                        tint,
+                        0.74,
+                    );
+                }
+            }
+        }
+        AmbientMotion::Tides => {
+            // Broad washes rise from opposite edges with independent periods.
+            for (i, tint) in colors.into_iter().enumerate() {
+                let t = time * (0.34 + i as f32 * 0.13) + i as f32 * 2.1;
+                let swell = 0.25 * t.sin();
+                glow(0.5 + 0.44 * t.cos(), 0.1 + swell, 1.6, 1.2, tint, 1.05);
+                glow(
+                    0.5 - 0.44 * t.cos(),
+                    0.9 - swell,
+                    1.25,
+                    1.3,
+                    colors[(i + 1) % 3],
+                    1.15,
+                );
+            }
+        }
+        AmbientMotion::Bloom => {
+            let count = 5 + usize::from(quality.min(2)) * 2;
+            for i in 0..count {
+                let theta = time * 0.32 + std::f32::consts::TAU * i as f32 / count as f32;
+                let radius = 0.28 + 0.11 * (time * 0.72 + theta * 3.).sin();
+                glow(
+                    0.58 + theta.cos() * radius,
+                    0.49 + theta.sin() * radius,
+                    0.52,
+                    0.7,
+                    colors[i % 3],
+                    0.94,
+                );
+            }
+            glow(0.58, 0.49, 0.62, 0.85, color, 0.55 + levels[0]);
+        }
         AmbientMotion::Nebula => {
             for i in 0..(9 + quality.min(2) * 3) {
                 let n = i as f32;
-                let phase = n * 2.39996 + time * (0.16 + levels[1] * 0.20);
+                let phase = n * 2.39996 + time * 0.26;
                 let radius = 0.17 + (n * 0.71).sin().abs() * 0.38;
                 glow(
                     0.65 + phase.cos() * radius,
@@ -405,6 +467,7 @@ pub fn previews(desk: &mut Desk, ui: &mut Ui) {
         ) || response.clicked()
         {
             desk.extra.ambient_motion = mode;
+            desk.extra.ambient_random = false;
             desk.save();
         }
     }
@@ -420,6 +483,27 @@ mod tests {
                 assert_ne!(next, previous);
                 assert!(next > 0 && next < MODES.len());
             }
+        }
+    }
+    #[test]
+    fn fluid_modes_move_even_during_quiet_passages() {
+        let area = Rect::from_min_size(vec2(0., 0.), vec2(800., 600.));
+        for mode in [
+            AmbientMotion::Silk,
+            AmbientMotion::Tides,
+            AmbientMotion::Bloom,
+        ] {
+            assert_eq!(mode.migrated(), mode);
+            let positions = |time| {
+                scene(mode, area, time, Color::WHITE, 1, 1, [0.; 3])
+                    .into_iter()
+                    .map(|layer| match layer {
+                        Layer::Glow(r, _) => r.center().x + r.center().y,
+                        _ => panic!("expected a soft gradient"),
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_ne!(positions(0.), positions(1.));
         }
     }
     #[test]

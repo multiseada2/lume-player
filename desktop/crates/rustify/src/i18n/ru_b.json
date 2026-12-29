@@ -1,4 +1,9 @@
 {
+ "Google sign-in shares the session with Videos. Signing out keeps local history and favorites.": "Вход Google действует и для видео. После выхода локальная история и избранное сохраняются.",
+ "Silk": "Шёлк",
+ "Tides": "Приливы",
+ "Bloom": "Цветение",
+ "Filter video ads on next open": "Фильтровать рекламу при новом открытии видео",
  "Couldn’t open the video player.": "Не удалось открыть видеоплеер.",
  "YouTube channel": "YouTube channel",
  "Refresh channels": "Refresh channels",

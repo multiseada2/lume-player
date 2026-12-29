@@ -1,4 +1,9 @@
 {
+ "Google sign-in shares the session with Videos. Signing out keeps local history and favorites.": "Filmy korzystają z tej samej sesji Google. Po wylogowaniu lokalna historia i ulubione pozostają.",
+ "Silk": "Jedwab",
+ "Tides": "Pływy",
+ "Bloom": "Rozkwit",
+ "Filter video ads on next open": "Filtruj reklamy po ponownym otwarciu filmu",
  "Couldn’t open the video player.": "Nie udało się otworzyć odtwarzacza wideo.",
  "YouTube channel": "YouTube channel",
  "Refresh channels": "Refresh channels",

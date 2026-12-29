@@ -657,22 +657,27 @@ impl Desk {
     pub fn service_picker(&mut self, ui: &mut Ui, a: Rect, icons_only: bool) {
         ui.painter().fill(a, Corner::Capsule, Color::white(0.065));
         let width = (a.width() - 2.) * 0.5;
+        let compact = icons_only || MusicService::ALL.iter().any(|(_, label)| {
+            ui.ctx.measure(label, 12., Weight::Semibold).x + 32. > width
+        });
         for (index, (service, label)) in MusicService::ALL.into_iter().enumerate() {
             let button = sub(a, 1. + width * index as f32, 1., width, a.height() - 2.);
             let (r, hover) = hit(ui, ("compact-service", index), button, label);
             let active = self.extra.service == service;
             let on = ui.ctx.animate_bool(r.id.with("on"), active, Tuning::SNAP);
             ui.painter().fill(button, Corner::Capsule, accent_color().fade(0.30 * on + 0.08 * hover));
-            let (icon, tint) = match service {
-                MusicService::Spotify => (Icon::SpotifyBrand, SPOTIFY_GREEN),
-                MusicService::YouTubeMusic => (Icon::YouTubeBrand, Color::hex(0xff494b)),
+            let (base, tint, detail, ink) = match service {
+                MusicService::Spotify => (Icon::SpotifyBrand, SPOTIFY_GREEN, Icon::SpotifyWaves, Color::hex(0x101010)),
+                MusicService::YouTubeMusic => (Icon::YouTubeBrand, Color::hex(0xff0033), Icon::YouTubePlay, WHITE),
             };
             let label_width = ui.ctx.measure(label, 12., Weight::Semibold).x;
-            let compact = icons_only || label_width + 25. > button.width();
-            let offset = if compact { 0. } else { (label_width + 5.) * 0.5 };
-            ui.painter().icon(button.center() - vec2(offset, 0.), 17., icon, tint);
+            let offset = if compact { 0. } else { (label_width + 6.) * 0.5 };
+            let center_at = button.center() - vec2(offset, 0.);
+            let size = 20_f32.min(button.width() - 2.).min(button.height() - 2.).max(1.);
+            ui.painter().icon(center_at, size, base, tint);
+            ui.painter().icon(center_at, size, detail, ink);
             if !compact {
-                center(ui, button.translate(vec2(11., 0.)), label, 12., Weight::Semibold, muted_color().lerp(WHITE, on.max(hover)));
+                center(ui, button.translate(vec2(13., 0.)), label, 12., Weight::Semibold, muted_color().lerp(WHITE, on.max(hover)));
             }
             if r.hovered {
                 beside(ui, r.id, button, label);
@@ -1515,6 +1520,7 @@ impl Desk {
         page_title(ui, tr("Settings"));
         if self.is_ytm() {
             group(ui, tr("YouTube Music account"));
+            note(ui, tr("Google sign-in shares the session with Videos. Signing out keeps local history and favorites."));
             let connected = self.jobs.ytm.session.connected();
             let pending = self.v.youtube_login_pending;
             let label = if pending { tr("Loading…") } else if connected { tr("Sign out") } else { tr("Sign in with Google") };
@@ -1863,6 +1869,11 @@ impl Desk {
             self.player.set_auto_advance(!self.audio.auto_advance)
         }
         ui.enabled = enabled;
+        #[cfg(windows)]
+        if self.setting_switch(ui, tr("Filter video ads on next open"), self.extra.filter_video_ads) {
+            self.extra.filter_video_ads ^= true;
+            self.save();
+        }
         if self.setting_switch(ui, tr("Animated YouTube covers"), self.extra.youtube_animated_covers) {
             self.extra.youtube_animated_covers ^= true;
             self.v.animated_art.clear(ui.ctx);
@@ -1982,6 +1993,7 @@ impl Desk {
             ComboBox::new(&mut motion, &crate::ambient::names()).width(a.width()).show(ui)
         }) {
             self.extra.ambient_motion = modes[motion];
+            self.extra.ambient_random = false;
             self.save();
         }
         for (index, label) in ["Animation intensity", "Animation speed", "Animation quality"].iter().enumerate() {

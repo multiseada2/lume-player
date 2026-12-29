@@ -537,7 +537,7 @@ impl Rustify {
                 let proxy_w = ui.ctx.measure(proxy_label, 14., Weight::Semibold).x + 36.;
                 let total_w = ytm_w + 10. + proxy_w;
                 let left = (w - total_w) * 0.5;
-                if pill(ui, "continue-ytm", sub(a, left, 255., ytm_w, 34.), ytm_label, Some(Icon::Play), false) {
+                if pill(ui, "continue-ytm", sub(a, left, 255., ytm_w, 34.), ytm_label, Some(Icon::YouTubeBrand), false) {
                     if let Some(task) = self.task.take() {
                         task.abort();
                     }
@@ -568,7 +568,7 @@ impl App for Rustify {
     fn auxiliary_windows(&mut self, event_loop: &rust_glass::winit::event_loop::ActiveEventLoop) {
         if let Some(desk) = &self.desk {
             let audio = desk.player.snapshot();
-            if self.clip_sync.service(event_loop, &audio, desk.extra.playback_effects.speed, &mut self.youtube_login) && audio.is_playing() {
+            if self.clip_sync.service(event_loop, &audio, desk.extra.playback_effects.speed, desk.extra.filter_video_ads, &mut self.youtube_login) && audio.is_playing() {
                 desk.player.send(PlayerCommand::SetPaused(true));
             }
         }
@@ -687,22 +687,7 @@ impl App for Rustify {
         ctx.theme.accent = ACCENT;
         ctx.theme.body_size = 15.;
         ctx.theme.scroll_bars = true;
-        for font in [
-            include_bytes!("../../../assets/fonts/SpotifyMixUI-Regular.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/SpotifyMixUI-Bold.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/SpotifyMixUI-Cyrl-Regular.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/SpotifyMixUI-Cyrl-Bold.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/SpotifyMixUITitle-Bold.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/SpotifyMixUITitle-Extrabold.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/SpotifyMixUITitle-Cyrl-Bold.ttf").as_slice(),
-            include_bytes!("../../../assets/fonts/SpotifyMixUITitle-Cyrl-Extrabold.ttf").as_slice(),
-        ] {
-            ctx.text.add_font(font.to_vec());
-        }
-        ctx.text.sans = "Spotify Mix UI".into();
-        ctx.text.title = "Spotify Mix UI Title".into();
-        ctx.text.sans_cyrillic = "Spotify Mix UI Cyrillic".into();
-        ctx.text.title_cyrillic = "Spotify Mix UI Title Cyrillic".into();
+        // Use the platform's UI fonts and native language fallback.
         self.apply_skin(ctx);
         ctx.theme.reduce_motion = self.stored_reduce || native::system_reduce_motion();
         ctx.quality = Quality::Reduced;

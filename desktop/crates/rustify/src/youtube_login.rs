@@ -179,6 +179,8 @@ pub mod native {
             let (loaded, ready) = mpsc::channel();
             let bounds = client_bounds(window.inner_size());
             let webview = WebViewBuilder::new_with_web_context(context)
+                .with_devtools(false)
+                .with_download_started_handler(|_, _| false)
                 .with_bounds(bounds)
                 .with_visible(false)
                 .with_focused(false)

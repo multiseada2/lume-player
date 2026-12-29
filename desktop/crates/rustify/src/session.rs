@@ -300,7 +300,6 @@ impl Desk {
         if std::mem::take(&mut extra.no_sweep) {
             extra.lyric_mode = LyricMode::Line;
         }
-        let discord_migrated = extra.migrate_discord_default();
         let search_history_migrated = !extra.search_history_v2;
         if search_history_migrated {
             extra.local_recent.clear();
@@ -438,7 +437,7 @@ impl Desk {
             lab: Default::default(),
         };
         d.v.connect = d.connect.snapshot();
-        if language_first || discord_migrated || new_id || search_history_migrated || !spotify_authed {
+        if language_first || new_id || search_history_migrated || !spotify_authed {
             d.save();
         }
         if spotify_authed && !cfg!(test) {
@@ -1542,6 +1541,7 @@ impl Desk {
         let track = a.now_playing.as_ref().filter(|track| {
             self.v.discord_suppressed_track.as_deref() != Some(track.uri.as_str())
                 && track.narration.is_none()
+                && !local_files::is_local_uri(&track.uri)
                 && (!self.is_ytm() || !track.uri.starts_with("spotify:track:"))
                 && (a.playing || (a.paused && self.v.last_presence.as_ref()
                     .is_some_and(|(uri, _, _)| uri == &track.uri)))

@@ -1,4 +1,9 @@
 {
+ "Google sign-in shares the session with Videos. Signing out keeps local history and favorites.": "El inicio de sesión de Google también se usa en Vídeos. Al salir se conservan el historial local y los favoritos.",
+ "Silk": "Seda",
+ "Tides": "Mareas",
+ "Bloom": "Floración",
+ "Filter video ads on next open": "Filtrar anuncios al volver a abrir el vídeo",
  "Couldn’t open the video player.": "No se pudo abrir el reproductor de vídeo.",
  "YouTube channel": "YouTube channel",
  "Refresh channels": "Refresh channels",

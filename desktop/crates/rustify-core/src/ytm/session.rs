@@ -58,7 +58,14 @@ impl WebSession {
             .ok()
             .filter(|m| m.len() <= 65536)
             .and_then(|_| read_private::<WebAccount>(&path()).ok())
-            .and_then(|(s, _)| s.valid().then_some(s));
+            .and_then(|(s, legacy)| {
+                if !s.valid() { return None; }
+                if legacy {
+                    // Upgrade legacy plaintext using the OS-backed store.
+                    write_private(&path(), &s).ok()?;
+                }
+                Some(s)
+            });
         Self {
             state: Arc::new(Mutex::new((0, stored))),
         }
@@ -106,7 +113,7 @@ impl WebSession {
             return Err(invalid());
         }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.1 == cookie {
+        if cookie.is_some() && state.1 == cookie {
             return Ok(false);
         }
         let changed =

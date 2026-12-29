@@ -14,16 +14,18 @@
         --yt-spec-general-background-b: #1e182c;
       }
       ytd-masthead #background { background: #191329e8 !important; backdrop-filter: blur(18px); }
-      ytd-topbar-logo-renderer #logo-icon, ytd-topbar-logo-renderer #country-code { display:none !important }
-      ytd-topbar-logo-renderer a#logo::before {
-        content: "▶  Lume"; color: #ffb165; font: 700 22px system-ui; letter-spacing: -.6px;
-      }
       ytd-thumbnail, ytd-watch-flexy #player-container-outer { border-radius: 16px; }
+    `;
+    document.head.append(style);
+    const filter = /*FILTER*/false;
+    if (!filter) return;
+    const ads = document.createElement('style');
+    ads.textContent = `
       ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer, #masthead-ad,
       ytd-display-ad-renderer, ytd-in-feed-ad-layout-renderer, #player-ads,
       ytd-rich-item-renderer:has(ytd-ad-slot-renderer) { display:none !important; }
     `;
-    document.head.append(style);
+    document.head.append(ads);
     // Leave the media timeline and playback speed to the player.
     let lastClick = -Infinity;
     function check() {

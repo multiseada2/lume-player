@@ -509,29 +509,48 @@ impl Desk {
             let b = Rect { min: a.min + vec2(0., 52.), max: a.max - vec2(0., 12.) };
             let (w, h) = (b.width(), b.height());
             let gap = if w < 760. { 28. } else { 48. };
-            if words && w < 560. {
-                // No room for both: the words take the place of the cover.
-                let deck = w.min(480.);
-                self.deck(ui, sub(b, (w - deck) * 0.5, h - DECK, deck, DECK));
-                if let Some(t) = &playing {
-                    self.verse(ui, sub(b, 0., 0., w, h - DECK - 16.), t, self.audio.position_ms, false)
-                }
-            } else if words || w < 560. {
-                let col = if words { (w * 0.36).clamp(256., 400.) } else { w };
-                let z = col.min(h - DECK - 24.).max(80.);
-                let top = (h - z - 24. - DECK) * 0.5;
-                self.stage_art(ui, sub(b, if words { 0. } else { (col - z) * 0.5 }, top, z, z));
-                self.deck(ui, sub(b, 0., top + z + 8., col, DECK));
-                if let (Some(t), true) = (&playing, words) {
-                    self.verse(ui, sub(b, col + gap, 0., w - col - gap, h), t, self.audio.position_ms, w >= 760.)
-                }
+            let progress = ui.ctx.animate_bool(Id::new("stage-lyrics"), words, shell::SLIDE).clamp(0., 1.);
+            let narrow = w < 560.;
+            let col = if narrow { w } else { (w * 0.36).clamp(256., 400.) };
+            let z = col.min(h - DECK - 24.).max(80.);
+            let top = (h - z - 24. - DECK) * 0.5;
+            let stacked_art = sub(b, if narrow { (w - z) * 0.5 } else { 0. }, top, z, z);
+            let stacked_deck = sub(b, 0., top + z + 8., col, DECK);
+            let (art, deck, lyrics) = if narrow {
+                let width = w.min(480.);
+                let target = sub(b, (w - width) * 0.5, h - DECK, width, DECK);
+                (stacked_art, stacked_deck.lerp(&target, progress), sub(b, 0., 0., w, (h - DECK - 16.).max(1.)))
             } else {
-                let z = (w * 0.46).min(h - 24.).min(640.);
-                let deck = (w - z - gap).min(440.);
-                let x = (w - z - gap - deck) * 0.5;
-                self.stage_art(ui, sub(b, x, (h - z) * 0.5, z, z));
-                // Most titles take one of the two lines, so the middle of the deck lies lower.
-                self.deck(ui, sub(b, x + z + gap, (h - DECK) * 0.5 - 16., deck, DECK))
+                let size = (w * 0.46).min(h - 24.).clamp(1., 640.);
+                let width = (w - size - gap).min(440.);
+                let x = (w - size - gap - width) * 0.5;
+                let art = sub(b, x, (h - size) * 0.5, size, size);
+                let deck = sub(b, x + size + gap, (h - DECK) * 0.5 - 16., width, DECK);
+                (art.lerp(&stacked_art, progress), deck.lerp(&stacked_deck, progress),
+                 sub(b, col + gap, 0., w - col - gap, h))
+            };
+            let (opacity, enabled) = (ui.opacity, ui.enabled);
+            if !narrow || progress < 0.5 {
+                if narrow {
+                    ui.opacity *= 1. - 2. * progress;
+                    ui.enabled &= !words;
+                }
+                self.stage_art(ui, art);
+            }
+            ui.enabled = enabled;
+            ui.opacity = opacity;
+            self.deck(ui, deck);
+            if let Some(track) = playing.as_ref().filter(|_| progress > 0.5) {
+                let shown = 2. * progress - 1.;
+                ui.opacity *= shown;
+                ui.enabled &= words;
+                let offset = vec2(24. * (1. - shown), 0.);
+                let clip = ui.clip;
+                ui.clip = clip.intersect(lyrics);
+                self.verse(ui, lyrics.translate(offset), track, self.audio.position_ms, w >= 760.);
+                ui.clip = clip;
+                ui.opacity = opacity;
+                ui.enabled = enabled;
             }
         });
     }

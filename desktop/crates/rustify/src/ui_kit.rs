@@ -866,12 +866,13 @@ pub fn pill(ui: &mut Ui, key: impl Hash, a: Rect, s: &str, i: Option<Icon>, on: 
             .measure(s, 14., Weight::Semibold)
             .x
             .min(b.width() - 43.);
-        ui.painter().icon(
-            vec2(b.center().x - width * 0.5 - 5., b.center().y),
-            18.,
-            i,
-            c,
-        );
+        let position = vec2(b.center().x - width * 0.5 - 5., b.center().y);
+        if matches!(i, Icon::YouTubeBrand) {
+            ui.painter().icon(position, 18., i, Color::hex(0xff0033));
+            ui.painter().icon(position, 18., Icon::YouTubePlay, WHITE);
+        } else {
+            ui.painter().icon(position, 18., i, c);
+        }
         label.min.x += 23.;
     }
     center(ui, label, s, 14., Weight::Semibold, c);

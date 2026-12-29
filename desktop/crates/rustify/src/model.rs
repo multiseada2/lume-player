@@ -512,6 +512,9 @@ pub enum AmbientMotion {
     Caustics,
     Nebula,
     Resonance,
+    Silk,
+    Tides,
+    Bloom,
     Constellation,
     Vinyl,
     #[default]
@@ -520,7 +523,7 @@ pub enum AmbientMotion {
 
 impl AmbientMotion {
     pub fn migrated(self)->Self {
-        match self { Self::Still|Self::LiveSpectrum|Self::Wave|Self::Aurora|Self::Prism|Self::Caustics|Self::Nebula|Self::Resonance=>self,_=>Self::LiveSpectrum }
+        match self { Self::Still|Self::LiveSpectrum|Self::Wave|Self::Aurora|Self::Prism|Self::Caustics|Self::Nebula|Self::Resonance|Self::Silk|Self::Tides|Self::Bloom=>self,_=>Self::LiveSpectrum }
     }
 }
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -543,6 +546,7 @@ fn ambient_balanced() -> u8 { 1 }
 #[serde(default)]
 pub struct Extras {
     pub youtube_animated_covers: bool,
+    pub filter_video_ads: bool,
     pub playback_effects: rustify_player::PlaybackEffects,
     pub playback_presets: Vec<(String,rustify_player::PlaybackEffects)>,
     /// Version of the interface. `None` until the listener has chosen one.
@@ -561,7 +565,6 @@ pub struct Extras {
     pub discord: bool,
     pub discord_private: bool,
     pub discord_application_id: String,
-    pub discord_migrated: bool,
     pub canvas: bool,
     pub reduce: bool,
     pub ambient_motion: AmbientMotion,
@@ -695,17 +698,6 @@ pub const EQ_PRESETS: &[(&str, [f32; EQ_BANDS])] = &[
     ("Vocal Booster", [-1.0, -2.0, 0.0, 3.0, 3.0, 2.0]),
 ];
 impl Extras {
-    /// Rich Presence is on by default now that Rustify ships a built-in Discord
-    /// application. Existing configs predate the marker and migrate once;
-    /// turning the toggle off afterwards is preserved.
-    pub fn migrate_discord_default(&mut self) -> bool {
-        if self.discord_migrated {
-            return false;
-        }
-        self.discord_migrated = true;
-        self.discord = true;
-        true
-    }
     pub fn toggle_mute(&mut self, current: f32) -> f32 {
         if current > 0.0 {
             self.last_volume = Some(current);
@@ -1361,20 +1353,15 @@ mod tests {
         }
     }
     #[test]
-    fn discord_defaults_on_with_one_time_opt_out() {
-        let mut fresh = Extras::default();
-        assert!(!fresh.discord_migrated);
-        assert!(fresh.migrate_discord_default());
-        assert!(fresh.discord);
-        assert!(!fresh.migrate_discord_default());
-        fresh.discord = false;
-        let mut restored: Extras =
-            serde_json::from_slice(&serde_json::to_vec(&fresh).unwrap()).unwrap();
-        assert!(!restored.migrate_discord_default());
-        assert!(!restored.discord);
-        let mut legacy: Extras = serde_json::from_str("{\"discord\":false}").unwrap();
-        assert!(legacy.migrate_discord_default());
-        assert!(legacy.discord);
+    fn optional_sharing_and_filtering_require_a_choice() {
+        let fresh = Extras::default();
+        assert!(!fresh.discord && !fresh.filter_video_ads);
+        for consent in [false, true] {
+            let stored = serde_json::json!({"discord":consent,"discord_migrated":true});
+            let restored: Extras = serde_json::from_value(stored).unwrap();
+            assert_eq!(restored.discord, consent);
+            assert!(!restored.filter_video_ads);
+        }
     }
     #[test]
     fn links() {

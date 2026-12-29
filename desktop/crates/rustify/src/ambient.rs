@@ -80,7 +80,7 @@ impl Desk {
         } else {
             self.extra.ambient_motion
         };
-        let live = self.local.is_playing() && self.v.youtube_web_playback.is_none() && !remote;
+        let live = self.local.is_playing() && !remote;
         let moving = mode != AmbientMotion::Still && live;
         if moving && ctx.time - state.sampled >= 0.033 {
             state.spectrum.get_or_insert_with(Default::default).read(

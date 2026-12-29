@@ -700,24 +700,19 @@ impl Desk {
             ui.space(16.);
         }
         if root && self.is_ytm() {
-            let connected=self.jobs.ytm.session.connected();
-            let loading=self.loading.contains_key(&Route::library());
-            let label=if !connected {tr("Sign in with Google")} else if loading {tr("Loading…")} else {tr("Sync playlists")};
-            let area=row(ui,44.);
-            if pill(ui,"youtube-account-sync",area,label,Some(Icon::User),false) {
-                if !connected {self.watch_youtube(ui.ctx,crate::youtube_video::GOOGLE_LOGIN.into());}
-                else if !loading {self.reload(Route::Profile); self.reload(Route::library());}
+            if self.jobs.ytm.session.connected() {
+                let loading = self.loading.contains_key(&Route::library());
+                let label = if loading { tr("Loading…") } else { tr("Sync playlists") };
+                let area = row(ui, 44.);
+                if pill(ui, "youtube-account-sync", area, label, Some(Icon::Repeat), false) && !loading {
+                    self.reload(Route::Profile);
+                    self.reload(Route::library());
+                }
             }
             self.guest_playlists(ui);
         }
         let items = if root { self.found(false) } else { self.sorted(2, route, None, String::new()) }.unwrap_or_default();
         if items.is_empty() {
-            if root && self.is_ytm() {
-                if state(ui, Icon::Library, tr("YouTube Music account"), if self.jobs.ytm.session.connected(){tr("Nothing here")}else{tr("Continue as guest")}, Some((tr("Open my YouTube Music playlists"), Icon::User))) {
-                    self.watch_youtube(ui.ctx, "https://music.youtube.com/library/playlists".into());
-                }
-                return;
-            }
             let (title, hint) = if root {
                 (tr("Nothing here"), tr("Choose another filter, or clear the search"))
             } else {
@@ -1341,6 +1336,7 @@ impl Desk {
                     speed: 0.85,
                     pitch: 0.92,
                     reverb: 0.55,
+                    spatial: 0.,
                 },
             ),
             (
@@ -1349,8 +1345,13 @@ impl Desk {
                     speed: 1.25,
                     pitch: 1.25,
                     reverb: 0.,
+                    spatial: 0.,
                 },
             ),
+            ("8D", PlaybackEffects { spatial: 1., ..PlaybackEffects::default() }),
+            ("Nightcore", PlaybackEffects { speed: 1.25, pitch: 1.5, ..PlaybackEffects::default() }),
+            ("Deep voice", PlaybackEffects { pitch: 0.75, ..PlaybackEffects::default() }),
+            ("Concert hall", PlaybackEffects { reverb: 0.8, ..PlaybackEffects::default() }),
         ]
         .iter()
         .enumerate()
@@ -1401,6 +1402,19 @@ impl Desk {
         }) {
             effects.reverb = selected as f32 / 20.;
         }
+        let area = self.setting(ui, tr("8D intensity"));
+        let mut spatial = (effects.spatial * 20.).round() as usize;
+        if ui.in_rect("audio-spatial", area, |ui| {
+            ComboBox::new(&mut spatial, &reverb_names).width(area.width()).show(ui)
+        }) {
+            effects.spatial = spatial as f32 / 20.;
+        }
+        let area = row(ui, 40.);
+        let hint = tr("Preset name");
+        let result = ui.in_rect("audio-preset-name", area, |ui| {
+            ui.add(TextEdit::new(&mut self.v.playback_effect_name).hint(hint).width(area.width()))
+        });
+        self.v.editing |= result.focused;
         let area = row(ui, 36.);
         if pill(
             ui,
@@ -1412,9 +1426,14 @@ impl Desk {
         ) && self.extra.playback_presets.len() < 32
         {
             self.extra.playback_presets.push((
-                format!("{} {}", tr("Custom"), self.extra.playback_presets.len() + 1),
+                if self.v.playback_effect_name.trim().is_empty() {
+                    format!("{} {}", tr("Custom"), self.extra.playback_presets.len() + 1)
+                } else {
+                    self.v.playback_effect_name.trim().chars().take(64).collect()
+                },
                 effects,
             ));
+            self.v.playback_effect_name.clear();
             self.save();
         }
         let mut remove = None;
@@ -1457,15 +1476,17 @@ impl Desk {
     }
     pub fn settings(&mut self, ui: &mut Ui) {
         page_title(ui, tr("Settings"));
-        if !self.extra.accounts_offered {
-            group(ui,tr("Connect your accounts"));
-            note(ui,tr("Both accounts are optional. You can connect them later in Settings."));
-            for (index,label) in ["Spotify","YouTube","Skip for now"].iter().enumerate(){
-                let area=row(ui,40.);
-                if pill(ui,("first-accounts",index),area,tr(label),None,false){
-                    self.extra.accounts_offered=true;
-                    self.save();
-                    match index {0=>self.v.login_spotify=true,1=>self.watch_youtube(ui.ctx,crate::youtube_video::GOOGLE_LOGIN.into()),_=>self.go(Route::home())}
+        if self.is_ytm() {
+            group(ui, tr("YouTube Music account"));
+            let connected = self.jobs.ytm.session.connected();
+            let label = if connected { tr("Sign out") } else { tr("Sign in with Google") };
+            let area = row(ui, 44.);
+            if pill(ui, "google-account", area, label, None, false) {
+                if connected {
+                    self.sync_youtube_web_session(None, ui.ctx);
+                    ui.ctx.set(Id::new("youtube-video-command"), crate::youtube_video::VideoCommand::ResetSession);
+                } else {
+                    self.sign_in_google(ui.ctx);
                 }
             }
         }
@@ -1516,21 +1537,6 @@ impl Desk {
         }
         if !searching && self.is_ytm() {
             ui.space(8.);
-            group(ui, tr("YouTube Music account"));
-            for (key, label, url) in [
-                ("youtube-web-login", tr("Sign in with Google"), crate::youtube_video::GOOGLE_LOGIN),
-                ("youtube-web-logout", tr("Sign out"), "https://accounts.google.com/Logout?continue=https%3A%2F%2Fwww.youtube.com%2F")
-            ] {
-                if (key=="youtube-web-logout") != self.jobs.ytm.session.connected(){continue;}
-                let area = row(ui, 44.);
-                if pill(ui, key, area, label, None, false) {
-                    if key=="youtube-web-logout" {
-                        self.sync_youtube_web_session(None,ui.ctx);
-                        ui.ctx.set(Id::new("youtube-video-command"),crate::youtube_video::VideoCommand::ResetSession);
-                    }
-                    self.watch_youtube(ui.ctx, url.into());
-                }
-            }
             let area = row(ui, 44.);
             let history_label = if self.extra.youtube_history_disabled {
                 tr("Enable YouTube listening history")
@@ -1546,10 +1552,6 @@ impl Desk {
                 self.extra.played.retain(|play| !rustify_core::ytm::is_ytm_uri(&play.uri));
                 self.reload(Route::Recents(0));
                 self.save();
-            }
-            let area = row(ui, 44.);
-            if pill(ui, "youtube-web", area, tr("Open YouTube"), None, false) {
-                ui.ctx.host_commands.push(HostCommand::OpenUrl("https://www.youtube.com/".into()));
             }
         } else if !searching {
             ui.space(8.);
@@ -1789,6 +1791,11 @@ impl Desk {
             self.player.set_auto_advance(!self.audio.auto_advance)
         }
         ui.enabled = enabled;
+        if self.setting_switch(ui, tr("Animated YouTube covers"), self.extra.youtube_animated_covers) {
+            self.extra.youtube_animated_covers ^= true;
+            self.v.animated_art.clear(ui.ctx);
+            self.save();
+        }
         if self.setting_switch(ui, tr("Canvas in Now Playing"), self.extra.canvas) {
             self.extra.canvas ^= true;
             self.save()

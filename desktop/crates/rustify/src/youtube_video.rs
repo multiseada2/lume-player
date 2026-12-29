@@ -1,32 +1,5 @@
 use reqwest::Url;
 
-pub fn video_id(url: &Url) -> Option<String> {
-    if url.scheme() != "https"
-        || url.port().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return None;
-    }
-    let id = match (url.host_str()?, url.path()) {
-        ("youtu.be", path) => path.strip_prefix('/')?.to_owned(),
-        ("youtube.com" | "www.youtube.com" | "m.youtube.com", "/watch") => url
-            .query_pairs()
-            .find(|(key, _)| key == "v")?
-            .1
-            .into_owned(),
-        ("youtube.com" | "www.youtube.com" | "m.youtube.com", path) => {
-            path.strip_prefix("/shorts/")?.to_owned()
-        }
-        _ => return None,
-    };
-    (id.len() == 11
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)))
-    .then_some(id)
-}
-
 pub const GOOGLE_LOGIN:&str="https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F";
 #[cfg(any(windows, test))]
 fn account_context(raw: &str) -> Option<(bool, u8, Option<String>)> {
@@ -64,11 +37,6 @@ pub mod embed {
         scale: f32,
         checked: f64,
         account: Option<std::sync::mpsc::Receiver<(String, String)>>,
-        sampled: f64,
-        metadata: Option<(
-            std::sync::mpsc::Sender<(String, String)>,
-            std::sync::mpsc::Receiver<(String, String)>,
-        )>,
     }
 
     impl Player {
@@ -135,49 +103,45 @@ pub mod embed {
             self.scale = scale;
         }
 
-        pub fn command(&mut self, command: super::VideoCommand) {
-            if let Some(view) = &self.view {
-                if matches!(command,super::VideoCommand::RestartLogin){
-                    let _=view.load_url(super::GOOGLE_LOGIN);
-                } else if matches!(command, super::VideoCommand::ResetSession) {
+        pub fn command(
+            &mut self,
+            window: &Window,
+            command: super::VideoCommand,
+        ) -> wry::Result<()> {
+            match command {
+                super::VideoCommand::None => Ok(()),
+                super::VideoCommand::RestartLogin => {
                     self.account = None;
-                    let _ = view.clear_all_browsing_data();
-                } else if let Some(script) = command.script() {
-                    let _ = view.evaluate_script(script);
+                    if let Some(view) = &self.view {
+                        view.load_url(super::GOOGLE_LOGIN)?;
+                    }
+                    Ok(())
+                }
+                super::VideoCommand::ResetSession => {
+                    self.account = None;
+                    self.current = None;
+                    if self.view.is_none() {
+                        let context = self.context.get_or_insert_with(|| {
+                            wry::WebContext::new(Some(
+                                rustify_core::user_data::data_dir().join("youtube-webview"),
+                            ))
+                        });
+                        self.view = Some(
+                            WebViewBuilder::new_with_web_context(context)
+                                .with_url("about:blank")
+                                .with_visible(false)
+                                .with_navigation_handler(|url| allowed_navigation(&url))
+                                .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                                .build_as_child(window)?,
+                        );
+                    }
+                    if let Some(view) = &self.view {
+                        view.load_url("about:blank")?;
+                        view.clear_all_browsing_data()?;
+                    }
+                    Ok(())
                 }
             }
-        }
-        pub fn playback(&mut self, now: f64) -> Option<Option<super::WebPlayback>> {
-            let view = self.view.as_ref()?;
-            let current = view.url().ok()?;
-            let url = reqwest::Url::parse(&current).ok()?;
-            if !matches!(
-                url.host_str(),
-                Some("music.youtube.com" | "www.youtube.com" | "youtube.com")
-            ) {
-                return Some(None);
-            }
-            let id = super::video_id(&url);
-            let (tx, rx) = self.metadata.get_or_insert_with(std::sync::mpsc::channel);
-            let mut result = None;
-            while let Ok((expected, raw)) = rx.try_recv() {
-                if Some(expected.as_str()) == id.as_deref() {
-                    result = Some(super::WebPlayback::parse(&raw));
-                }
-            }
-            if now - self.sampled >= 2. {
-                self.sampled = now;
-                if let Some(expected) = id {
-                    let tx = tx.clone();
-                    let script = r#"(()=>{const v=document.querySelector('video');const id=new URL(location.href).searchParams.get('v')||(location.pathname.startsWith('/shorts/')?location.pathname.split('/')[2]:null);if(!v||!id||document.querySelector('.ad-showing'))return null;const title=(document.querySelector('h1.ytd-watch-metadata yt-formatted-string')?.textContent||document.title.replace(/ - YouTube( Music)?$/,'' )).trim().slice(0,400);const artist=(document.querySelector('#channel-name a')?.textContent||document.querySelector('ytmusic-player-bar .byline')?.textContent||'').trim().slice(0,400);return {id,title,artist,position_ms:Math.max(0,Math.floor(v.currentTime*1000)),duration_ms:Number.isFinite(v.duration)?Math.floor(v.duration*1000):0,playing:!v.paused&&!v.ended,paused:v.paused&&!v.ended};})()"#;
-                    let _ = view.evaluate_script_with_callback(script, move |raw| {
-                        let _ = tx.send((expected.clone(), raw));
-                    });
-                } else {
-                    result = Some(None);
-                }
-            }
-            result
         }
 
         /// Use the active YouTube channel, including delegated brand channels.
@@ -284,6 +248,9 @@ pub mod embed {
 
 /// Navigation stays on Google's first-party pages; credentials remain in WebView2.
 pub fn allowed_navigation(raw: &str) -> bool {
+    if raw == "about:blank" {
+        return true;
+    }
     let Ok(url) = Url::parse(raw) else {
         return false;
     };
@@ -304,17 +271,7 @@ pub fn allowed_navigation(raw: &str) -> bool {
         )
 }
 pub fn destination(raw: &str) -> Option<String> {
-    if let Ok(url) = Url::parse(raw) {
-        return allowed_navigation(raw).then(|| url.to_string());
-    }
-    if raw.len() == 11
-        && raw
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-    {
-        return Some(format!("https://www.youtube.com/watch?v={raw}"));
-    }
-    None
+    allowed_navigation(raw).then(|| raw.to_owned())
 }
 #[cfg(test)]
 mod navigation_tests {
@@ -336,10 +293,6 @@ mod navigation_tests {
         ] {
             assert!(destination(url).is_none());
         }
-        assert_eq!(
-            destination("a1_b2-c3d4e").as_deref(),
-            Some("https://www.youtube.com/watch?v=a1_b2-c3d4e")
-        );
     }
 }
 
@@ -347,85 +300,6 @@ mod navigation_tests {
 pub enum VideoCommand {
     #[default]
     None,
-    Toggle,
-    Back,
-    Forward,
-    Slower,
-    Faster,
     ResetSession,
     RestartLogin,
-}
-impl VideoCommand {
-    pub fn script(self) -> Option<&'static str> {
-        match self {
-            Self::Toggle=>Some("(()=>{const v=document.querySelector('video');if(v){if(v.paused)v.play().catch(()=>{});else v.pause();}})()"),
-            Self::Back=>Some("(()=>{const v=document.querySelector('video');if(v)v.currentTime=Math.max(0,v.currentTime-10);})()"),
-            Self::Forward=>Some("(()=>{const v=document.querySelector('video');if(v&&Number.isFinite(v.duration))v.currentTime=Math.min(v.duration,v.currentTime+10);})()"),
-            Self::Slower=>Some("(()=>{const v=document.querySelector('video');if(v)v.playbackRate=Math.max(0.25,v.playbackRate-0.25);})()"),
-            Self::Faster=>Some("(()=>{const v=document.querySelector('video');if(v)v.playbackRate=Math.min(3,v.playbackRate+0.25);})()"),
-            _=>None,
-        }
-    }
-}
-
-#[derive(Clone, serde::Deserialize)]
-pub struct WebPlayback {
-    pub id: String,
-    pub title: String,
-    pub artist: String,
-    pub position_ms: u64,
-    pub duration_ms: u64,
-    pub playing: bool,
-    pub paused: bool,
-}
-impl WebPlayback {
-    pub fn parse(raw: &str) -> Option<Self> {
-        if raw.len() > 8192 {
-            return None;
-        }
-        let sample: Self = serde_json::from_str(raw).ok()?;
-        if sample.id.len() != 11
-            || !sample
-                .id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-            || sample.title.len() > 2048
-            || sample.artist.len() > 2048
-            || sample.duration_ms > 86400000
-            || sample.position_ms > 86400000
-            || (sample.playing && sample.paused)
-        {
-            return None;
-        }
-        Some(sample)
-    }
-    pub fn track(&self) -> rustify_core::catalog::Track {
-        rustify_core::catalog::Track {
-            uri: format!("ytm:track:{}", self.id),
-            title: self.title.clone(),
-            artist_names: self.artist.clone(),
-            duration_ms: self.duration_ms,
-            art: rustify_core::catalog::ImageSet {
-                sources: vec![rustify_core::catalog::ImageSource {
-                    url: format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", self.id),
-                    ..Default::default()
-                }],
-            },
-            youtube_video: true,
-            ..Default::default()
-        }
-    }
-}
-#[cfg(test)]
-mod playback_tests {
-    use super::*;
-    #[test]
-    fn web_metadata_is_bounded_and_keeps_youtube_source() {
-        let raw = r#"{"id":"a1_b2-c3d4e","title":"Synthetic video","artist":"Synthetic channel","position_ms":2000,"duration_ms":90000,"playing":true,"paused":false}"#;
-        let sample = WebPlayback::parse(raw).unwrap();
-        assert_eq!(sample.track().uri, "ytm:track:a1_b2-c3d4e");
-        assert!(WebPlayback::parse(&raw.replace("a1_b2-c3d4e", "file:///private")).is_none());
-        assert!(WebPlayback::parse(&raw.replace("90000", "999999999")).is_none());
-        assert!(WebPlayback::parse(&"x".repeat(8193)).is_none());
-    }
 }

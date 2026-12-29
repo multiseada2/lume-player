@@ -163,48 +163,6 @@ fn day(stamp: &str, year: bool) -> String {
     let month = MONTHS[m - 1];
     if year { format!("{month} {d}, {y}") } else { format!("{month} {d}") }
 }
-fn youtube_destination(input: &str) -> reqwest::Url {
-    let input = input.trim();
-    if let Ok(url) = reqwest::Url::parse(input) {
-        let supported = match url.host_str() {
-            Some("youtube.com" | "www.youtube.com" | "m.youtube.com") =>
-                matches!(url.path(), "/watch" | "/playlist") || url.path().starts_with("/shorts/"),
-            Some("youtu.be") => url.path().strip_prefix('/').is_some_and(|id| {
-                id.len() == 11 && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
-            }),
-            _ => false,
-        };
-        if supported && url.scheme() == "https" && url.port().is_none()
-            && url.username().is_empty() && url.password().is_none()
-        {
-            return url;
-        }
-    }
-    let mut url = reqwest::Url::parse("https://www.youtube.com/").expect("valid YouTube origin");
-    if !input.is_empty() {
-        url.set_path("/results");
-        url.query_pairs_mut().append_pair("search_query", input);
-    }
-    url
-}
-
-#[test]
-fn youtube_videos_open_only_supported_links_or_encoded_search() {
-    use crate::youtube_video::video_id;
-    let short = "https://youtu.be/abcdefghijk?t=45";
-    for link in [short, "https://www.youtube.com/watch?v=abcdefghijk", "https://www.youtube.com/shorts/abcdefghijk"] {
-        assert_eq!(video_id(&youtube_destination(link)).as_deref(), Some("abcdefghijk"));
-    }
-    for link in ["https://www.youtube.com/watch?v=bad", "https://other.test/watch?v=abcdefghijk", "https://www.youtube.com/playlist?list=abc"] {
-        assert!(video_id(&youtube_destination(link)).is_none());
-    }
-    assert_eq!(youtube_destination(short).as_str(), short);
-    let redirected = youtube_destination("https://www.youtube.com/redirect?q=https://example.com");
-    assert_eq!(redirected.path(), "/results");
-    let search = youtube_destination("música & vídeo");
-    assert_eq!(search.query_pairs().next().unwrap().1, "música & vídeo");
-    assert_eq!(youtube_destination(" ").as_str(), "https://www.youtube.com/");
-}
 
 /// Compact cards next to each other.
 fn columns(ui: &Ui) -> usize {
@@ -232,7 +190,7 @@ impl Desk {
         let covers = matches!((route, p), (Route::Home(_), _) | (_, Some(Page::Library(_) | Page::Search(..) | Page::Recent(_) | Page::Browse(_) | Page::User(_) | Page::Cards(_))));
         let draw = |ui: &mut Ui| match (route, p) {
             (Route::Settings, _) => self.settings(ui),
-            (Route::YouTubeVideos, _) if self.is_ytm() => self.youtube_videos(ui),
+            (Route::GoogleLogin, _) if self.is_ytm() => self.youtube_login(ui),
             (Route::Home(id), _) => self.home(ui, route, id, p),
             (_, None) => self.pending(ui, route),
             (Route::Recents(from), Some(Page::Recent(r))) => self.recents(ui, *from, r),
@@ -589,14 +547,6 @@ impl Desk {
     }
     /// One song makes a short page, so it is shown among the rest of its album.
     fn song(&mut self, ui: &mut Ui, t: &Track, alone: Rows) {
-        if let Some(url) = t.youtube_clip_url() {
-            let label = tr("Watch on YouTube");
-            let w = (ui.ctx.measure(label, 13.5, Weight::Semibold).x + 52.).min(ui.available_width());
-            let a = row(ui, 44.);
-            if pill(ui, "watch-youtube", sub(a, 0., 0., w, 34.), label, Some(Icon::Photo), false) {
-                self.watch_youtube(ui.ctx, url);
-            }
-        }
         let album = t.album.as_ref().filter(|a| a.uri.starts_with("spotify:album:")).map(|a| Route::item(&a.uri));
         if let Some(r) = &album {
             self.ensure(r)
@@ -972,21 +922,9 @@ impl Desk {
 
     // ----- home, recents, people -----
 
-    fn youtube_tabs(&mut self, ui: &mut Ui, videos: bool) {
-        let a = row(ui, 38.);
-        let width = (a.width() - 8.).min(260.) * 0.5;
-        if pill(ui, "yt-music-tab", sub(a, 0., 0., width, 32.), "YouTube Music", None, !videos) && videos {
-            self.visit(Route::home());
-        }
-        if pill(ui, "yt-videos-tab", sub(a, width + 8., 0., width, 32.), tr("Videos"), Some(Icon::YouTubeBrand), videos) && !videos {
-            self.visit(Route::YouTubeVideos);
-        }
-    }
-
-    fn youtube_videos(&mut self, ui: &mut Ui) {
-        self.youtube_tabs(ui, true);
+    fn youtube_login(&mut self, ui: &mut Ui) {
         ui.space(12.);
-        page_title(ui, "Lume Player");
+        page_title(ui, tr("Sign in with Google"));
         if self.v.youtube_login_pending {
             note(ui,tr("Complete sign-in in the Google page below."));
             let area=row(ui,36.);
@@ -1001,50 +939,15 @@ impl Desk {
             note(ui,&message);
             let area=row(ui,36.);
             if pill(ui,"youtube-retry-login",area,tr("Try again"),None,false) {
-                self.watch_youtube(ui.ctx,crate::youtube_video::GOOGLE_LOGIN.into());
+                self.sign_in_google(ui.ctx);
             }
         }
-        let submit = ui.ctx.input.key(Key::Enter);
-        let hint = tr("Search or paste a YouTube link");
-        let width = ui.available_width().min(520.);
-        let result = ui.add(
-            TextEdit::new(&mut self.v.youtube_video_query).search().hint(hint).width(width),
-        );
-        ui.ctx.access_label(result.id, hint);
-        self.v.editing |= result.focused;
-        let a = row(ui, 42.);
-        let open = pill(ui, "youtube-video-open", sub(a, 0., 0., 156., 34.), tr("Open YouTube"), None, false);
-        if open || (submit && (result.focused || self.v.youtube_video_editing)) {
-            let destination = youtube_destination(&self.v.youtube_video_query);
-            self.watch_youtube(ui.ctx, destination.into());
-        }
-        self.v.youtube_video_editing = result.focused;
-        let actions = row(ui, 42.);
-        for (index, (label, url)) in [(tr("Home"), "https://www.youtube.com/"),
-            if self.jobs.ytm.session.connected(){(tr("Playlists"),"https://www.youtube.com/feed/playlists")}else{(tr("Sign in with Google"),crate::youtube_video::GOOGLE_LOGIN)},
-            (tr("Subscriptions"), "https://www.youtube.com/feed/subscriptions")].iter().enumerate() {
-            let width = (actions.width() / 3.).min(180.);
-            if pill(ui, ("youtube-web-navigation", index), sub(actions,index as f32*width,0.,width-6.,34.),label,None,false) {
-                self.watch_youtube(ui.ctx, (*url).into());
-            }
-        }
-        let controls=row(ui,38.);
-        for (index,(label,command)) in [("−10 s",crate::youtube_video::VideoCommand::Back),
-            (tr("Play/Pause"),crate::youtube_video::VideoCommand::Toggle),
-            ("+10 s",crate::youtube_video::VideoCommand::Forward),
-            ("−0.25×",crate::youtube_video::VideoCommand::Slower),
-            ("+0.25×",crate::youtube_video::VideoCommand::Faster)].iter().enumerate() {
-            let width=(controls.width()/5.).min(140.);
-            if pill(ui,("lume-video-control",index),sub(controls,index as f32*width,0.,width-4.,32.),label,None,false) {
-                ui.ctx.set(Id::new("youtube-video-command"),*command);
-            }
-        }
-        #[cfg(windows)] {
+        #[cfg(windows)] if self.v.youtube_login_pending {
             ui.ctx.request_repaint_after(std::time::Duration::from_millis(500));
-            let target = self.v.youtube_video_id.clone().unwrap_or_else(|| "https://www.youtube.com/".into());
+            let target = crate::youtube_video::GOOGLE_LOGIN.to_owned();
             let height = (ui.clip.bottom() - ui.cursor.y - ui.spacing - 2.).max(0.);
             let bounds = row(ui, height);
-            if bounds.width() >= 200. && bounds.height() >= 200. && bounds.top() >= ui.clip.top()
+            if bounds.width() >= 150. && bounds.height() >= 120. && bounds.top() >= ui.clip.top()
                 && bounds.bottom() <= ui.clip.bottom()+1. && self.v.menu.is_none() {
                 ui.ctx.set(Id::new(crate::youtube_video::embed::SLOT), Some((target,bounds)));
             }
@@ -1052,7 +955,6 @@ impl Desk {
     }
 
     fn home(&mut self, ui: &mut Ui, route: &Route, id: &str, p: Option<&Page>) {
-        if self.is_ytm() { self.youtube_tabs(ui, false); }
         let h = match p {
             Some(Page::Home(h)) => Some(h),
             _ => None,

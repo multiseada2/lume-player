@@ -360,7 +360,7 @@ impl Jobs {
                 Page::Lyrics(ytm::lyrics::load_ytm_lyrics(&self.ytm, known.as_ref(), u).await?)
             }
             Route::Lyrics(u) => Page::Lyrics(lyrics::load_lyrics(api, u).await?),
-            Route::Cards(_) | Route::YouTubeVideos => {
+            Route::Cards(_) | Route::GoogleLogin => {
                 return Err(SpotifyError::Status {
                     status: 200,
                     body: "card pages are local".into(),

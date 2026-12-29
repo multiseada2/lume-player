@@ -12,7 +12,7 @@ pub enum Route {
     Item(String, u64),
     Recents(u64),
     Files,
-    YouTubeVideos,
+    GoogleLogin,
     Settings,
     Profile,
     Lyrics(String),
@@ -540,7 +540,7 @@ fn ambient_balanced() -> u8 { 1 }
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Extras {
-    pub accounts_offered: bool,
+    pub youtube_animated_covers: bool,
     pub playback_effects: rustify_player::PlaybackEffects,
     pub playback_presets: Vec<(String,rustify_player::PlaybackEffects)>,
     /// Version of the interface. `None` until the listener has chosen one.
@@ -927,11 +927,8 @@ pub struct View {
     pub youtube_login_pending: bool,
     pub youtube_login_started: Option<f64>,
     pub youtube_login_error: Option<String>,
-    pub youtube_web_playback: Option<(crate::youtube_video::WebPlayback,f64)>,
-    pub youtube_video_query: String,
-    pub youtube_video_editing: bool,
-    #[cfg(windows)]
-    pub youtube_video_id: Option<String>,
+    pub playback_effect_name: String,
+    pub animated_art: crate::animated_art::AnimatedArt,
     pub collection_query: String,
     /// When the current UI language was picked, for the fade/slide swap.
     pub lang_at: f64,

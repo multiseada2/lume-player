@@ -185,7 +185,6 @@ enum Do {
     Copy(String),
     Share(String),
     OpenUrl(String),
-    WatchYouTube(String),
     Next(Menu),
     PlayTrack,
     Queue(bool),
@@ -324,9 +323,6 @@ impl Desk {
                 let track = (**t).clone();
                 let local = local_files::is_local_uri(&track.uri);
                 list.push(Entry::new(Icon::Play, tr("Play"), Do::PlayTrack));
-                if let Some(url) = track.youtube_clip_url() {
-                    list.push(Entry::new(Icon::Photo, tr("Watch on YouTube"), Do::WatchYouTube(url)));
-                }
                 list.push(Entry::new(Icon::Forward, tr("Play next"), Do::Queue(true)));
                 if local || rustify_core::ytm::is_ytm_uri(&track.uri) {
                     let saved = self.saved(&track.uri);
@@ -1468,7 +1464,6 @@ impl Desk {
                 Do::OpenUrl(u) => ctx
                     .host_commands
                     .push(rust_glass::context::HostCommand::OpenUrl(u)),
-                Do::WatchYouTube(u) => self.watch_youtube(ctx, u),
                 Do::Play(r) => self.play_route(ctx, r),
                 Do::Pin(u, on) => self.change(ctx, Change::Pin(u, on)),
                 Do::Next(menu) => self.popup(ctx, menu),

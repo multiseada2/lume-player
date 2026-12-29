@@ -39,6 +39,7 @@ mod session;
 mod setup;
 mod shell;
 mod ambient;
+mod animated_art;
 mod sidebar;
 mod skin;
 #[cfg(test)]
@@ -773,15 +774,13 @@ impl App for Rustify {
                 self.youtube_video.update(window, slot, ctx.pixels_per_point);
                 let command=ctx.get::<youtube_video::VideoCommand>(Id::new("youtube-video-command"));
                 ctx.set(Id::new("youtube-video-command"),youtube_video::VideoCommand::None);
-                self.youtube_video.command(command);
-                if let Some(cookie)=self.youtube_video.session_cookie(ctx.time) { d.sync_youtube_web_session(cookie,ctx); }
-                if let Some(playback)=self.youtube_video.playback(ctx.time) {
-                    if playback.is_none() {
-                        if let Some(presence)=&d.presence { presence.clear(); }
-                        d.v.last_presence=None;
+                if self.youtube_video.command(window, command).is_err() {
+                    ctx.toast(Some(Icon::Warning), tr("Couldn’t update the YouTube account. Try again."));
+                }
+                if d.v.youtube_login_pending {
+                    if let Some(Some(account)) = self.youtube_video.session_cookie(ctx.time) {
+                        d.sync_youtube_web_session(Some(account), ctx);
                     }
-                    d.v.youtube_web_playback=playback.map(|sample|(sample,ctx.time));
-                    d.sync_discord();
                 }
             }
             d.windows(self.window.as_deref());

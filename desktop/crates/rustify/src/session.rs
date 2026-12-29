@@ -437,9 +437,6 @@ impl Desk {
             #[cfg(feature = "lab")]
             lab: Default::default(),
         };
-        // Existing sessions never need a new connection just because the app was updated.
-        if spotify_authed || d.jobs.ytm.session.connected(){d.extra.accounts_offered=true;}
-        if !d.extra.accounts_offered {d.route=Route::Settings;}
         d.v.connect = d.connect.snapshot();
         if language_first || discord_migrated || new_id || search_history_migrated || !spotify_authed {
             d.save();
@@ -703,6 +700,7 @@ impl Desk {
             p.clear()
         }
         self.movie.clear(ctx);
+        self.v.animated_art.clear(ctx);
         self.art.clear(ctx);
         self.extra.history.clear();
         if let Ok(b) = serde_json::to_vec(&self.extra) {
@@ -710,7 +708,7 @@ impl Desk {
         }
     }
     pub fn reload(&mut self, r: Route) {
-        if r == Route::YouTubeVideos { return; }
+        if r == Route::GoogleLogin { return; }
         if matches!(r, Route::Recents(0)) && self.is_ytm() {
             let items: Vec<_> = self.extra.played.iter()
                 .filter(|item| rustify_core::ytm::is_ytm_uri(&item.uri))
@@ -737,7 +735,7 @@ impl Desk {
         self.jobs.load(r, self.serial)
     }
     pub fn ensure(&mut self, r: &Route) {
-        if !matches!(r, Route::Settings | Route::YouTubeVideos)
+        if !matches!(r, Route::Settings | Route::GoogleLogin)
             && !self.pages.contains_key(r)
             && !self.loading.contains_key(r)
             && !self.errors.contains_key(r)
@@ -781,8 +779,7 @@ impl Desk {
         self.v.selection_anchor = None;
         self.v.search_history_open = false;
         self.v.collection_query.clear();
-        if r!=Route::YouTubeVideos {self.v.youtube_login_pending=false;}
-        self.v.youtube_video_editing = false;
+        if r!=Route::GoogleLogin {self.v.youtube_login_pending=false;}
         self.v.editing = false;
         self.v.expanded = false;
         self.uncover();
@@ -1526,13 +1523,7 @@ impl Desk {
             return;
         }
         let Some(p) = &self.presence else { return };
-        let web_audio = self.v.youtube_web_playback.as_ref().filter(|_|self.is_ytm()).map(|(sample,_)| {
-            let mut state=self.local.as_ref().clone();
-            state.now_playing=Some(sample.track()); state.position_ms=sample.position_ms;
-            state.duration_ms=sample.duration_ms; state.playing=sample.playing; state.paused=sample.paused;
-            Arc::new(state)
-        });
-        let a = web_audio.as_ref().unwrap_or(if self.is_ytm() { &self.local } else { &self.audio });
+        let a = if self.is_ytm() { &self.local } else { &self.audio };
         if self.v.discord_suppressed_track.as_deref() != a.now_playing.as_ref().map(|t| t.uri.as_str()) { self.v.discord_suppressed_track = None; }
         let track = a.now_playing.as_ref().filter(|track| {
             self.v.discord_suppressed_track.as_deref() != Some(track.uri.as_str())
@@ -1844,11 +1835,6 @@ impl Desk {
                 self.reload(Route::library());
             }
         }
-        if self.v.youtube_web_playback.as_ref().is_some_and(|(_,sampled)|ctx.time-*sampled>10.) {
-            self.v.youtube_web_playback=None;
-            if let Some(presence)=&self.presence { presence.clear(); }
-            self.v.last_presence=None;
-        }
         #[cfg(windows)]
         setup::handoff(ctx, &mut self.setup_child);
         if self.v.loading_since.is_none() && self.loading.contains_key(&self.route) {
@@ -1986,7 +1972,7 @@ impl Desk {
                                 if youtube && self.v.youtube_login_pending && !user.username.is_empty() {
                                     self.v.youtube_login_pending=false;
                                     self.v.youtube_login_started=None;
-                                    if self.route==Route::YouTubeVideos { self.go(Route::library()); }
+                                    if self.route==Route::GoogleLogin { self.go(Route::library()); }
                                 }
                                 self.art.preload_avatar(ctx, &self.jobs, &user.avatar, self.extra.artwork);
                                 if !self.is_ytm() && self.jobs.user != user.username && !user.username.is_empty() {
@@ -2338,6 +2324,11 @@ impl Desk {
         ctx.request_repaint_after(Duration::from_millis(delay))
     }
     fn sync_canvas(&mut self, ctx: &mut Context) {
+        if !self.extra.youtube_animated_covers || self.extra.reduce || self.extra.eco || ctx.theme.reduce_motion
+            || !(self.v.pane == Pane::Details || self.v.expanded) {
+            self.v.animated_art.clear(ctx);
+        }
+
         let uri = self
             .audio
             .now_playing

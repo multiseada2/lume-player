@@ -16,11 +16,14 @@ pub(crate) use install::{downloads_dir, same_target};
 static INSTALLED: OnceLock<bool> = OnceLock::new();
 
 pub fn portable_action(ui: &mut Ui, child: &mut Option<Child>) {
-    if !INSTALLED.get().copied().unwrap_or(false)
-        && child.is_none()
-        && action(ui, tr("Install setup version"), Icon::Download, false)
-    {
-        match std::env::current_exe().and_then(|exe| Command::new(exe).arg("--install").spawn()) {
+    let installed = INSTALLED.get().copied().unwrap_or(false);
+    let (label, icon, argument) = if installed {
+        (tr("Uninstall Lume"), Icon::Trash, "--uninstall")
+    } else {
+        (tr("Install setup version"), Icon::Download, "--install")
+    };
+    if child.is_none() && action(ui, label, icon, false) {
+        match std::env::current_exe().and_then(|exe| Command::new(exe).arg(argument).spawn()) {
             Ok(process) => *child = Some(process),
             Err(_) => ui
                 .ctx

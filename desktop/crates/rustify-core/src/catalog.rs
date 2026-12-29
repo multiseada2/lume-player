@@ -36,6 +36,40 @@ impl ImageSet {
             .map(|s| s.url.clone())
     }
 
+    /// Ask the YouTube image CDN for a larger render of the same artwork.
+    pub fn youtube_cover_url(&self, pixels: u32) -> Option<String> {
+        let source = self.pick(u32::MAX)?;
+        let mut url = reqwest::Url::parse(&source).ok()?;
+        if url.scheme() != "https" || url.port().is_some()
+            || !url.username().is_empty() || url.password().is_some() {
+            return None;
+        }
+        if matches!(url.host_str(), Some("i.ytimg.com" | "img.youtube.com")) {
+            let (video, _) = url.path().strip_prefix("/vi/")?.split_once('/')?;
+            if video.len() == 11 && video.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c)) {
+                let path = format!("/vi/{video}/maxresdefault.jpg");
+                url.set_path(&path);
+                return (url.as_str() != source).then(|| url.into());
+            }
+            return None;
+        }
+        let (path, parameters) = url.path().rsplit_once('=')?;
+        if !matches!(url.host_str(), Some("lh3.googleusercontent.com" | "lh3.google.com" | "yt3.googleusercontent.com" | "yt3.ggpht.com"))
+            || !(parameters.starts_with('w') || parameters.starts_with('s'))
+            || !parameters.as_bytes().get(1).is_some_and(u8::is_ascii_digit) {
+            return None;
+        }
+        let pixels = pixels.clamp(128, 1280);
+        let keep = parameters.split('-').filter(|option| {
+            !option.as_bytes().first().is_some_and(|c| matches!(c, b'w' | b'h' | b's'))
+                || !option.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
+        }).collect::<Vec<_>>().join("-");
+        let suffix = if keep.is_empty() { String::new() } else { format!("-{keep}") };
+        let updated = format!("{path}=w{pixels}-h{pixels}{suffix}");
+        url.set_path(&updated);
+        (url.as_str() != source).then(|| url.into())
+    }
+
     /// The largest file Spotify has of this picture, which responses do not list. Only for
     /// addresses whose sizes are known. The file can still be missing.
     pub fn best_url(&self) -> Option<String> {
@@ -55,6 +89,22 @@ impl ImageSet {
         };
         Some(format!("https://{host}/image/{}{size}{}", &id[..12], &id[16..]))
     }
+}
+
+#[test]
+fn youtube_cover_uses_larger_source_without_changing_the_artwork() {
+    let one = |url: &str| ImageSet {
+        sources: vec![ImageSource { url: url.into(), width: Some(120), height: Some(120) }],
+    };
+    assert_eq!(
+        one("https://lh3.googleusercontent.com/cover=w120-h120-l90-rj").youtube_cover_url(1280).as_deref(),
+        Some("https://lh3.googleusercontent.com/cover=w1280-h1280-l90-rj")
+    );
+    assert_eq!(
+        one("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg").youtube_cover_url(1280).as_deref(),
+        Some("https://i.ytimg.com/vi/abcdefghijk/maxresdefault.jpg")
+    );
+    assert!(one("https://lh3.googleusercontent.com.invalid/cover=w120-h120").youtube_cover_url(1280).is_none());
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]

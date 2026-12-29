@@ -1133,6 +1133,20 @@ impl Art {
     /// The file for a cover whose longer side is `side` points.
     fn source(&self, art: &ImageSet, side: f32, ppp: f32, quality: ArtworkQuality, now: f64) -> Option<String> {
         let px = side * ppp;
+        let requested = if quality == ArtworkQuality::Highest && side > 90. {
+            1280
+        } else {
+            ((px * 1.3).clamp(128., 1280.) as u32).div_ceil(128) * 128
+        };
+        if requested >= 256 && quality != ArtworkQuality::Low {
+            let listed = art.sources.iter().filter_map(|s| s.width.or(s.height)).max().unwrap_or(0);
+            if listed < requested {
+                if let Some(url) = art.youtube_cover_url(requested).filter(|url|
+                    self.failed.get(url).is_none_or(|(at, gone)| !gone && now - at > 60.)) {
+                    return Some(url);
+                }
+            }
+        }
         match quality {
             // At least 1, so that a source of unknown size does not pass for the smallest.
             ArtworkQuality::Low => art.pick((px / 2.5).ceil().max(1.) as u32),
@@ -1177,7 +1191,7 @@ impl Art {
         let url = self.source(art, side, ctx.pixels_per_point, quality, ctx.time)?;
         // As in `source`, a picture has to be a bit larger than it is drawn.
         let failed = self.failed.get(&url).is_some_and(|(t, _)| ctx.time - t <= 60.);
-        if side * ctx.pixels_per_point * 1.3 > COVER_PX as f32 && !failed && !self.full.contains(&url) && !self.pending.contains(&url) {
+        if (side * ctx.pixels_per_point * 1.3 > COVER_PX as f32 || (quality == ArtworkQuality::Highest && side > 90.)) && !failed && !self.full.contains(&url) && !self.pending.contains(&url) {
             self.full.insert(url.clone());
             if self.images.contains_key(&url) && self.pending.insert(url.clone()) {
                 jobs.image(url.clone(), false, true)

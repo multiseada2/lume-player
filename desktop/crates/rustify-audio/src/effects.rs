@@ -10,6 +10,7 @@ pub struct PlaybackEffects {
     pub speed: f32,
     pub pitch: f32,
     pub reverb: f32,
+    pub spatial: f32,
 }
 impl Default for PlaybackEffects {
     fn default() -> Self {
@@ -17,6 +18,7 @@ impl Default for PlaybackEffects {
             speed: 1.,
             pitch: 1.,
             reverb: 0.,
+            spatial: 0.,
         }
     }
 }
@@ -26,6 +28,11 @@ impl PlaybackEffects {
         Self {
             speed: rate(self.speed),
             pitch: rate(self.pitch),
+            spatial: if self.spatial.is_finite() {
+                self.spatial.clamp(0., 1.)
+            } else {
+                0.
+            },
             reverb: if self.reverb.is_finite() {
                 self.reverb.clamp(0., 1.)
             } else {
@@ -79,6 +86,8 @@ pub(crate) fn wrap(
     let mut revision = 0;
     let mut params = PlaybackEffects::default();
     let mut wet = 0f32;
+    let mut spatial = 0f32;
+    let mut phase = 0f32;
     let mut flushed = false;
     // Reserve engine buffers off the device callback.
     for _ in 0..32 {
@@ -141,7 +150,10 @@ pub(crate) fn wrap(
             input(output);
             control.effects.completed.store(true, Ordering::Release);
         }
-        if params.reverb == 0. && wet == 0. {
+        if params.reverb == 0.
+            && wet == 0.
+            && (channels != 2 || (params.spatial == 0. && spatial == 0.))
+        {
             return;
         }
         for frame in output.chunks_exact_mut(channels) {
@@ -149,7 +161,21 @@ pub(crate) fn wrap(
             if params.reverb == 0. && wet < 0.00001 {
                 wet = 0.;
             }
+            if channels == 2 && (params.spatial > 0. || spatial > 0.) {
+                spatial += (params.spatial - spatial) * 0.001;
+                if spatial < 0.00001 && params.spatial == 0. {
+                    spatial = 0.;
+                }
+                phase =
+                    (phase + std::f32::consts::TAU / (rate as f32 * 7.)) % std::f32::consts::TAU;
+                let pan = phase.sin() * spatial * 0.85;
+                frame[0] *= (1. - pan.max(0.)).sqrt();
+                frame[1] *= (1. + pan.min(0.)).sqrt();
+            }
             for (c, sample) in frame.iter_mut().enumerate() {
+                if wet == 0. {
+                    continue;
+                }
                 let dry = *sample;
                 let mut tail = 0.;
                 for i in 0..3 {
@@ -174,13 +200,15 @@ mod tests {
             PlaybackEffects {
                 speed: f32::NAN,
                 pitch: 9.,
-                reverb: -1.
+                reverb: -1.,
+                spatial: 9.
             }
             .sanitized(),
             PlaybackEffects {
                 speed: 1.,
                 pitch: 2.,
-                reverb: 0.
+                reverb: 0.,
+                spatial: 1.
             }
         );
         let eq = Arc::new(crate::eq::EqShared::new());
@@ -198,6 +226,7 @@ mod tests {
             speed: 1.25,
             pitch: 1.,
             reverb: 0.,
+            spatial: 0.,
         });
         let consumed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let count = consumed.clone();
@@ -239,6 +268,7 @@ mod tests {
             speed: 0.85,
             pitch: 1.,
             reverb: 0.,
+            spatial: 0.,
         });
         let finished = Arc::new(AtomicBool::new(false));
         let end = finished.clone();

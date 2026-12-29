@@ -787,25 +787,18 @@ impl Desk {
             self.popup(ctx, Menu::track(t, None))
         }
     }
-    pub fn watch_youtube(&mut self, ctx: &mut Context, url: String) {
-        if let Some(presence)=&self.presence { presence.clear(); }
-        self.v.last_presence=None;
-        self.v.youtube_login_pending=url == crate::youtube_video::GOOGLE_LOGIN;
-        self.v.youtube_login_started=self.v.youtube_login_pending.then_some(ctx.time);
-        self.v.youtube_login_error=None;
-        if self.v.youtube_login_pending {ctx.set(Id::new("youtube-video-command"),crate::youtube_video::VideoCommand::RestartLogin);}
-        self.v.youtube_web_playback=None;
-        if self.audio.is_playing() {
-            self.toggle();
-        }
+    pub fn sign_in_google(&mut self, ctx: &mut Context) {
         #[cfg(windows)]
-        if let Some(destination) = crate::youtube_video::destination(&url) {
-            self.v.youtube_video_id = Some(destination);
-            self.go(Route::YouTubeVideos);
+        {
+            self.go(Route::GoogleLogin);
+            self.v.youtube_login_pending = true;
+            self.v.youtube_login_started = Some(ctx.time);
+            self.v.youtube_login_error = None;
+            ctx.set(Id::new("youtube-video-command"), crate::youtube_video::VideoCommand::RestartLogin);
             ctx.request_repaint();
-            return;
         }
-        ctx.host_commands.push(HostCommand::OpenUrl(url));
+        #[cfg(not(windows))]
+        ctx.toast(Some(Icon::Warning), tr("Google sign-in is available on Windows."));
     }
     /// Where the music comes from, as a line of its own.
     pub fn source_line(&self) -> String {
@@ -844,12 +837,6 @@ impl Desk {
                 self.volume(ui, sub(a, 6., 3., a.width() - 16., 34.))
             }
             let audio = self.audio.clone();
-            if let Some(url) = audio.now_playing.as_ref().and_then(Track::youtube_clip_url) {
-                if ui.add(MenuItem::new(tr("Watch on YouTube")).icon(Icon::Photo)).clicked() {
-                    self.watch_youtube(ui.ctx, url);
-                    close = true;
-                }
-            }
             if width < 560. && audio.context_uri != rustify_core::dj::URI {
                 if ui.add(MenuItem::new(tr("Shuffle")).icon(Icon::Shuffle).checked(audio.shuffle)).clicked() {
                     self.toggle_shuffle_active()

@@ -1260,6 +1260,20 @@ impl Desk {
                 }
             }
         }
+        if let Some(track) = self.audio.now_playing.as_ref().filter(|t| local_files::is_local_uri(&t.uri)) {
+            group(ui, &track.title);
+            for (index, quality) in crate::local_export::Quality::ALL.into_iter().enumerate() {
+                let area = row(ui, 40.);
+                if pill(ui, ("download-playing", index), area, quality.label(), Some(Icon::Download), false) {
+                    self.save_local_audio(ui.ctx, track.uri.clone(), quality);
+                }
+            }
+        } else {
+            let area = row(ui, 42.);
+            if pill(ui, "download-own-files", area, tr("Local files"), Some(Icon::Music), false) {
+                self.v.files_tab = 0;
+            }
+        }
         if lists == 0 && songs == 0 {
             let message = if self.is_ytm() {
                 tr("Use Local files to export your own audio. Offline YouTube Music downloads are available in its official app where supported.")

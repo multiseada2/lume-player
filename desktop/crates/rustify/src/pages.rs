@@ -935,9 +935,18 @@ impl Desk {
         if !chips.iter().any(|c| c.0.is_empty()) {
             chips.insert(0, (String::new(), tr("All").into()))
         }
+        #[cfg(windows)]
+        if self.is_ytm() {
+            chips.push(("lume:videos".into(), tr("Videos").into()));
+        }
         let labels: Vec<_> = chips.iter().map(|c| c.1.as_str()).collect();
         let active = chips.iter().position(|c| c.0 == id).unwrap_or(0);
         if let Some(n) = self.choices(ui, "facets", &labels, active) {
+            #[cfg(windows)]
+            if chips[n].0 == "lume:videos" {
+                ui.ctx.set(Id::new("lume-videos"), true);
+                return;
+            }
             let target = Route::Home(chips[n].0.clone());
             if let Some(h) = h {
                 self.v.home_prev = Some(h.clone());

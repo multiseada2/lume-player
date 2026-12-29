@@ -568,7 +568,9 @@ impl App for Rustify {
     fn auxiliary_windows(&mut self, event_loop: &rust_glass::winit::event_loop::ActiveEventLoop) {
         if let Some(desk) = &self.desk {
             let audio = desk.player.snapshot();
-            self.clip_sync.service(event_loop, &audio, desk.extra.playback_effects.speed);
+            if self.clip_sync.service(event_loop, &audio, desk.extra.playback_effects.speed, &mut self.youtube_login) && audio.is_playing() {
+                desk.player.send(PlayerCommand::SetPaused(true));
+            }
         }
         if self.youtube_login.service(event_loop) {
             if let Some(window) = &self.window { window.request_redraw(); }
@@ -800,15 +802,24 @@ impl App for Rustify {
             }
             #[cfg(windows)]
             if let Some(window) = self.window.as_deref() {
+                let videos = Id::new("lume-videos");
+                if ctx.get::<bool>(videos) {
+                    self.clip_sync.browse = true;
+                    ctx.set(videos, false);
+                }
                 let clip_key = Id::new("sync-youtube-clip");
                 self.clip_sync.request(ctx.get::<Option<String>>(clip_key));
                 ctx.set(clip_key, None::<String>);
                 if self.clip_sync.take_error() {
-                    ctx.toast(Some(Icon::Warning), tr("Couldn’t open the music video."));
+                    ctx.toast(Some(Icon::Warning), tr("Couldn’t open the video player."));
                 }
                 use youtube_login::{native::Outcome, LoginCommand};
                 let key = Id::new("youtube-login-command");
-                self.youtube_login.request(ctx.get::<LoginCommand>(key));
+                let command = ctx.get::<LoginCommand>(key);
+                if command == LoginCommand::ResetSession {
+                    self.clip_sync = Default::default();
+                }
+                self.youtube_login.request(command);
                 ctx.set(key, LoginCommand::None);
                 if let Some(outcome) = self.youtube_login.take_outcome() {
                     match outcome {

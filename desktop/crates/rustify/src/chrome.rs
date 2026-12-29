@@ -478,6 +478,12 @@ pub fn controls(ctx: &mut Context, w: &Window) {
 pub const LUME_LOGO: &[u8] =
     include_bytes!("../../../../android/app/src/main/res/drawable-nodpi/lume_crystal.png");
 
+#[cfg(windows)]
+pub fn window_icon() -> Option<rust_glass::winit::window::Icon> {
+    let icon = app_icon();
+    rust_glass::winit::window::Icon::from_rgba(icon.rgba, icon.width, icon.height).ok()
+}
+
 pub fn app_icon() -> rust_glass::WindowIcon {
     if let Ok(img) = image::load_from_memory(LUME_LOGO) {
         let resized = img.resize_exact(64, 64, image::imageops::FilterType::Lanczos3).to_rgba8();

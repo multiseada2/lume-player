@@ -1,4 +1,4 @@
-//! Controls the official video page in a separate window while the local track plays.
+//! YouTube browsing and synchronized clips share one Lume video window.
 use super::*;
 
 pub fn draw_button(desk: &Desk, ui: &mut Ui, track: &Track) {
@@ -27,6 +27,31 @@ pub fn draw_button(desk: &Desk, ui: &mut Ui, track: &Track) {
     let _ = (desk, ui, track);
 }
 
+#[cfg(any(windows, test))]
+fn video_navigation(target: &str) -> bool {
+    reqwest::Url::parse(target).is_ok_and(|url| {
+        url.origin().ascii_serialization() == "https://www.youtube.com"
+            && url.username().is_empty()
+            && url.password().is_none()
+    })
+}
+
+#[test]
+fn restrict_video_window_to_youtube() {
+    assert!(video_navigation(
+        "https://www.youtube.com/results?search_query=lume"
+    ));
+    for url in [
+        "https://www.youtube.com.example.org/",
+        "https://www.youtube.com@other.com",
+        "https://www.youtube.com:8000/",
+        "http://www.youtube.com/",
+        "javascript:alert(1)",
+    ] {
+        assert!(!video_navigation(url));
+    }
+}
+
 #[cfg(windows)]
 pub mod native {
     use super::*;
@@ -38,8 +63,7 @@ pub mod native {
     struct ClipWindow {
         view: WebView,
         window: Window,
-        uri: String,
-        generation: u64,
+        sync: Option<(String, u64)>,
         sampled: Instant,
     }
 
@@ -48,6 +72,7 @@ pub mod native {
         window: Option<ClipWindow>,
         pending: Option<String>,
         failed: bool,
+        pub browse: bool,
     }
 
     impl Clip {
@@ -69,25 +94,41 @@ pub mod native {
             std::mem::take(&mut self.failed)
         }
 
+        // Return true only once the independent player is open, so the host
+        // can pause music without interrupting playback on a failed launch.
         pub fn service(
             &mut self,
             event_loop: &ActiveEventLoop,
             audio: &rustify_player::PlayerState,
             speed: f32,
-        ) {
+            login: &mut youtube_login::native::Login,
+        ) -> bool {
             let track = audio.now_playing.as_ref();
-            if self.window.as_ref().is_some_and(|w| {
-                track.is_none_or(|track| track.uri != w.uri)
-                    || audio.playback_generation != w.generation
-            }) {
-                self.window = None;
+            if let Some((uri, generation)) = self.window.as_ref().and_then(|w| w.sync.as_ref()) {
+                if track.is_none_or(|track| track.uri != *uri)
+                    || audio.playback_generation != *generation
+                {
+                    self.window = None;
+                }
+            }
+            if std::mem::take(&mut self.browse) {
+                self.pending = None;
+                if let Some(existing) = self.window.as_ref().filter(|w| w.sync.is_none()) {
+                    existing.window.set_minimized(false);
+                    existing.window.focus_window();
+                } else if self.open(event_loop, login, None).is_err() {
+                    self.failed = true;
+                    return false;
+                }
+                return true;
             }
             if let Some(request) = self.pending.take() {
                 if let Some(track) = track.filter(|track| track.uri == request) {
-                    if let Some(existing) = &self.window {
+                    if let Some(existing) = self.window.as_ref().filter(|w| w.sync.is_some()) {
+                        existing.window.set_minimized(false);
                         existing.window.focus_window();
                     } else if self
-                        .open(event_loop, track, audio.playback_generation)
+                        .open(event_loop, login, Some((track, audio.playback_generation)))
                         .is_err()
                     {
                         self.failed = true;
@@ -95,10 +136,13 @@ pub mod native {
                 }
             }
             let Some(window) = self.window.as_mut() else {
-                return;
+                return false;
             };
-            if window.sampled.elapsed() < Duration::from_millis(450) || audio.audio_loading {
-                return;
+            if window.sync.is_none()
+                || window.sampled.elapsed() < Duration::from_millis(450)
+                || audio.audio_loading
+            {
+                return false;
             }
             window.sampled = Instant::now();
             let position = audio.position_ms as f64 / 1000.;
@@ -122,36 +166,51 @@ pub mod native {
             }})()"#
             );
             let _ = window.view.evaluate_script(&script);
+            false
         }
 
         fn open(
             &mut self,
             event_loop: &ActiveEventLoop,
-            track: &Track,
-            generation: u64,
+            login: &mut youtube_login::native::Login,
+            clip: Option<(&Track, u64)>,
         ) -> Result<(), Box<dyn std::error::Error>> {
-            let Some(url) = track.youtube_clip_url() else {
-                return Ok(());
+            let (url, title) = match clip {
+                Some((track, _)) => (
+                    track.youtube_clip_url().ok_or("Missing video")?,
+                    track.title.as_str(),
+                ),
+                None => ("https://www.youtube.com/".to_owned(), tr("Videos")),
             };
+            if !video_navigation(&url) {
+                return Err("Invalid video URL".into());
+            }
             let window = event_loop.create_window(
                 Window::default_attributes()
-                    .with_title(format!("Lume · {}", track.title))
-                    .with_inner_size(LogicalSize::new(960., 600.))
+                    .with_title(format!("Lume · {title}"))
+                    .with_window_icon(crate::chrome::window_icon())
+                    .with_inner_size(LogicalSize::new(1080., 680.))
                     .with_visible(false),
             )?;
-            let allowed = url.clone();
-            let view = WebViewBuilder::new()
+            let allowed = clip.map(|_| url.clone());
+            let mut builder = WebViewBuilder::new_with_web_context(login.web_context())
                 .with_url(url)
-                .with_navigation_handler(move |target| target == allowed)
+                .with_background_color((19, 15, 32, 255))
+                .with_navigation_handler(move |target| match &allowed {
+                    Some(url) => target == *url,
+                    None => video_navigation(&target),
+                })
                 .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-                .with_initialization_script("document.addEventListener('play', e => { if(e.target instanceof HTMLVideoElement) e.target.muted = true; }, true);")
-                .build(&window)?;
+                .with_initialization_script(include_str!("video_theme.js"));
+            if clip.is_some() {
+                builder = builder.with_initialization_script("document.addEventListener('play', e => { if(e.target instanceof HTMLVideoElement) e.target.muted = true; }, true);");
+            }
+            let view = builder.build(&window)?;
             window.set_visible(true);
             self.window = Some(ClipWindow {
                 window,
                 view,
-                uri: track.uri.clone(),
-                generation,
+                sync: clip.map(|(track, generation)| (track.uri.clone(), generation)),
                 sampled: Instant::now(),
             });
             Ok(())

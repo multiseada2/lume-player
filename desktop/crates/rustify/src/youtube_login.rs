@@ -80,6 +80,14 @@ pub mod native {
     }
 
     impl Login {
+        pub fn web_context(&mut self) -> &mut WebContext {
+            self.context.get_or_insert_with(|| {
+                WebContext::new(Some(
+                    rustify_core::user_data::data_dir().join("youtube-webview"),
+                ))
+            })
+        }
+
         pub fn request(&mut self, command: super::LoginCommand) {
             if command != super::LoginCommand::None {
                 self.command = command;
@@ -161,16 +169,13 @@ pub mod native {
         ) -> Result<(), Box<dyn std::error::Error>> {
             let window = event_loop.create_window(
                 Window::default_attributes()
-                    .with_title(crate::i18n::tr("Sign in with Google"))
+                    .with_title(format!("Lume · {}", crate::i18n::tr("Sign in with Google")))
+                    .with_window_icon(crate::chrome::window_icon())
                     .with_inner_size(LogicalSize::new(680., 720.))
                     .with_min_inner_size(LogicalSize::new(400., 480.))
                     .with_visible(false),
             )?;
-            let context = self.context.get_or_insert_with(|| {
-                WebContext::new(Some(
-                    rustify_core::user_data::data_dir().join("youtube-webview"),
-                ))
-            });
+            let context = self.web_context();
             let (loaded, ready) = mpsc::channel();
             let bounds = client_bounds(window.inner_size());
             let webview = WebViewBuilder::new_with_web_context(context)

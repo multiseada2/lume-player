@@ -13,6 +13,24 @@ use windows::{
 };
 use windows_registry::{Transaction, CURRENT_USER};
 
+const APP_ID: &str = "Lume.Player.Desktop";
+const APP_KEY: windows::Win32::Foundation::PROPERTYKEY = windows::Win32::Foundation::PROPERTYKEY {
+    fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
+    pid: 5,
+};
+
+fn identify(link: &IShellLinkW) -> Result<()> {
+    use windows::Win32::System::{Com::StructuredStorage::*, Variant::VT_LPWSTR};
+    let store: PropertiesSystem::IPropertyStore = link.cast()?;
+    unsafe {
+        let mut value = PROPVARIANT::default();
+        PropVariantChangeType(&mut value, &PROPVARIANT::from(APP_ID), PVCHF_DEFAULT, VT_LPWSTR)?;
+        store.SetValue(&APP_KEY, &value)?;
+        store.Commit()?;
+    }
+    Ok(())
+}
+
 const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Lume";
 const TRAILER: &[u8; 13] = b"Lume.Setup.v1";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -79,6 +97,16 @@ pub fn sync_version(exe: &Path) -> bool {
     if !installed(exe) {
         return false;
     }
+    // Upgrade the installed Start shortcut once, including in-place updates.
+    if let Ok(_apt) = apartment() {
+        if let Ok(menu) = folder(&FOLDERID_Programs) {
+            let path = menu.join("Lume.lnk");
+            if path.is_file() {
+                let _ = shortcut(&path, exe, true);
+            }
+        }
+    }
+    unsafe { let _ = SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(APP_ID)); }
     if let Ok(key) = CURRENT_USER.options().read().write().open(KEY) {
         if key.get_string("DisplayVersion").ok().as_deref() != Some(CURRENT_VERSION) {
             let _ = key.set_string("DisplayVersion", CURRENT_VERSION);
@@ -139,6 +167,16 @@ fn shortcut(path: &Path, exe: &Path, create: bool) -> Result<bool> {
                     tr("A different Lume shortcut already exists. Rename it first.").into(),
                 );
             }
+            if create && ours {
+                file.Load(&name, STGM_READWRITE)?;
+                let store: PropertiesSystem::IPropertyStore = link.cast()?;
+                let current = store.GetValue(&APP_KEY)?;
+                if windows::core::BSTR::try_from(&current).is_ok_and(|id| id.to_string() == APP_ID) {
+                    return Ok(false);
+                }
+                identify(&link)?;
+                file.Save(&name, true)?;
+            }
             if !create && ours {
                 fs::remove_file(path)?;
             }
@@ -149,6 +187,7 @@ fn shortcut(path: &Path, exe: &Path, create: bool) -> Result<bool> {
             link.SetPath(&target)?;
             link.SetWorkingDirectory(&HSTRING::from(exe.parent().unwrap().as_os_str()))?;
             link.SetIconLocation(&target, 0)?;
+            identify(&link)?;
             file.Save(&name, true)?;
         }
         Ok(create)

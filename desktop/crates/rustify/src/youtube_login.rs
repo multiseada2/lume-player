@@ -8,6 +8,24 @@ fn account_context(raw: &str) -> Option<(bool, u8, Option<String>)> {
     }
     serde_json::from_str(raw).ok()
 }
+// An existing cookie can belong to a different account in the chooser.
+#[cfg(any(windows, test))]
+fn fresh_session(before: &Option<Option<String>>, cookie: &str) -> bool {
+    let signed_id = |value: &str| value.split(';').map(str::trim)
+        .find_map(|pair| pair.strip_prefix("SAPISID=")
+            .or_else(|| pair.strip_prefix("__Secure-1PAPISID="))
+            .or_else(|| pair.strip_prefix("__Secure-3PAPISID=")))
+        .map(str::to_owned);
+    let Some(current) = signed_id(cookie) else { return false };
+    before.as_ref().is_some_and(|prior| prior.as_deref().and_then(signed_id).as_ref() != Some(&current))
+}
+
+#[test]
+fn first_login_can_finish_during_google_redirect() {
+    assert!(fresh_session(&Some(None), "SAPISID=new"));
+    assert!(!fresh_session(&None, "SAPISID=new"));
+    assert!(!fresh_session(&Some(Some("SAPISID=old; SIDCC=a".into())), "SAPISID=old; SIDCC=b"));
+}
 #[cfg(test)]
 #[test]
 fn account_routing_ignores_incomplete_navigation() {
@@ -68,6 +86,9 @@ pub mod native {
         context_reply: Option<Receiver<String>>,
         cookie_reply: Option<(Instant, Receiver<Option<String>>)>,
         routing: Option<(u8, Option<String>)>,
+        baseline_read: Option<Receiver<Option<String>>>,
+        baseline: Option<Option<String>>,
+        verified: Option<Receiver<Option<WebAccount>>>,
         checked: Instant,
     }
 
@@ -127,7 +148,7 @@ pub mod native {
             }
         }
 
-        pub fn service(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        pub fn service(&mut self, event_loop: &ActiveEventLoop, client: Option<&rustify_core::YtmClient>) -> bool {
             match std::mem::take(&mut self.command) {
                 super::LoginCommand::None => {}
                 super::LoginCommand::Open => {
@@ -154,7 +175,7 @@ pub mod native {
                 } else if window.started.elapsed() >= Duration::from_secs(180) {
                     self.window = None;
                     self.outcome = Some(Outcome::Timeout);
-                } else if let Some(account) = window.account() {
+                } else if let Some(account) = window.account(client) {
                     self.window = None;
                     self.outcome = Some(Outcome::Account(account));
                 }
@@ -202,6 +223,7 @@ pub mod native {
                 })
                 .with_url("about:blank")
                 .build_as_child(&window)?;
+            let baseline_read = request_cookies(&webview);
             if clear {
                 webview.clear_all_browsing_data()?;
             } else {
@@ -223,6 +245,9 @@ pub mod native {
                 context_reply: None,
                 cookie_reply: None,
                 routing: None,
+                baseline_read,
+                baseline: None,
+                verified: None,
                 checked: now,
             });
             Ok(())
@@ -230,7 +255,20 @@ pub mod native {
     }
 
     impl LoginWindow {
-        fn account(&mut self) -> Option<WebAccount> {
+        fn account(&mut self, client: Option<&rustify_core::YtmClient>) -> Option<WebAccount> {
+            if let Some(rx) = &self.baseline_read {
+                if let Ok(initial) = rx.try_recv() {
+                    self.baseline = Some(initial);
+                    self.baseline_read = None;
+                }
+            }
+            if let Some(rx) = &self.verified {
+                match rx.try_recv() {
+                    Ok(Some(account)) => return Some(account),
+                    Err(mpsc::TryRecvError::Empty) => return None,
+                    _ => self.verified = None,
+                }
+            }
             let url = self.webview.url().ok()?;
             let parsed = reqwest::Url::parse(&url).ok()?;
             let music_page = matches!(
@@ -239,7 +277,7 @@ pub mod native {
             );
             let handoff = parsed.host_str() == Some("accounts.youtube.com")
                 && parsed.path().eq_ignore_ascii_case("/accounts/SetSID");
-            if !allowed_navigation(&url) || !(music_page || handoff) {
+            if !allowed_navigation(&url) || parsed.scheme() != "https" {
                 self.returned = None;
                 self.context_reply = None;
                 self.cookie_reply = None;
@@ -252,8 +290,10 @@ pub mod native {
                 .is_none_or(|(previous, _)| previous != &url);
             if changed {
                 self.returned = Some((url, Instant::now()));
-                self.cookie_reply = None;
                 self.routing = None;
+                self.context_reply = None;
+            }
+            if music_page && self.routing.is_none() && self.context_reply.is_none() && self.checked.elapsed() >= Duration::from_millis(750) {
                 let (tx, rx) = mpsc::channel();
                 let script = r#"(()=>{const c=window.ytcfg;if(!c?.get)return null;return [c.get('LOGGED_IN'),Number(c.get('SESSION_INDEX')||0),c.get('DELEGATED_SESSION_ID')||null]})()"#;
                 let _ = self
@@ -266,12 +306,11 @@ pub mod native {
             let context = self
                 .context_reply
                 .as_ref()
-                .and_then(|rx| rx.try_recv().ok())
-                .and_then(|raw| account_context(&raw));
+                .and_then(|rx| rx.try_recv().ok());
             let elapsed = self.returned.as_ref()?.1.elapsed();
             if let Some(context) = context {
                 self.context_reply = None;
-                if context.0 {
+                if let Some(context) = account_context(&context).filter(|c| c.0) {
                     self.routing = Some((context.1, context.2));
                 }
             }
@@ -287,11 +326,28 @@ pub mod native {
                                 .unwrap_or_default();
                             (index, None)
                         });
-                        return Some(WebAccount {
+                        let fresh = super::fresh_session(&self.baseline, &cookie);
+                        let account = WebAccount {
                             cookie,
                             index,
                             channel,
-                        });
+                        };
+                        self.cookie_reply = None;
+                        if music_page || handoff {
+                            return Some(account);
+                        }
+                        if fresh {
+                            let client = client?.clone();
+                            let (tx, rx) = mpsc::channel();
+                            self.verified = Some(rx);
+                            self.checked = Instant::now();
+                            tokio::spawn(async move {
+                                let result = tokio::time::timeout(Duration::from_secs(8),
+                                    rustify_core::ytm::catalog::verify_account_channel(&client, &account)).await;
+                                let _ = tx.send(matches!(result, Ok(Ok(()))).then_some(account));
+                            });
+                        }
+                        return None;
                     }
                     Err(mpsc::TryRecvError::Empty)
                         if started.elapsed() < Duration::from_secs(4) =>
@@ -301,7 +357,7 @@ pub mod native {
                     _ => self.cookie_reply = None,
                 }
             }
-            if (self.routing.is_some() || elapsed >= Duration::from_secs(2))
+            if (self.routing.is_some() || elapsed >= Duration::from_secs(2) || self.started.elapsed() >= Duration::from_secs(4))
                 && self.checked.elapsed() >= Duration::from_millis(750)
             {
                 self.checked = Instant::now();

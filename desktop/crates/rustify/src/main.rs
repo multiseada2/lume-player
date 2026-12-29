@@ -572,7 +572,7 @@ impl App for Rustify {
                 desk.player.send(PlayerCommand::SetPaused(true));
             }
         }
-        if self.youtube_login.service(event_loop) {
+        if self.youtube_login.service(event_loop, self.desk.as_ref().map(|d| &d.jobs.ytm)) {
             if let Some(window) = &self.window { window.request_redraw(); }
         }
     }

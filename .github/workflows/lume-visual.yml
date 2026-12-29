@@ -1,0 +1,28 @@
+name: Lume Windows visual QA
+on:
+  push:
+    branches: [qa/lume-visual-6dcba93]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  visual:
+    runs-on: windows-2022
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52494667652
+          path: bin
+      - run: ./desktop/scripts/visual-qa.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lume-Windows-visual
+          path: captures/
+          retention-days: 3

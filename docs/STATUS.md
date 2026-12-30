@@ -17,3 +17,9 @@ O relatório da revisão 88 registrou p50 de 73–77 ms e p95 de 101–113 ms ao
 A Aura do player agora mantém a leitura da animação na etapa de desenho, atualiza a fase em até 30 quadros por segundo e interrompe o movimento quando a reprodução está pausada ou um painel está aberto. O impacto no tempo de quadro ainda precisa ser medido.
 
 Use a versão dev em dois ensaios comparáveis, com o mesmo aparelho, taxa de atualização, faixa e estado de reprodução. Abra o player, zere a contagem com `python3 android/tools/measure-frames.py reset`, alterne entre Capa e Efeitos quatro vezes e capture com `python3 android/tools/measure-frames.py capture --output teste.txt`. Repita três vezes com cada versão. Em outro ensaio, mantenha uma capa sem imagem em reprodução e alterne entre a capa, a fila e os efeitos para medir a Aura. Compare p50, p95, quadros atrasados e a taxa efetiva da tela.
+
+## Canal de atualizações Android
+
+A candidata 5.0.1, revisão 89, liga o aviso de atualização à interface. O app consulta releases estáveis do Lume ao retornar ao primeiro plano e volta a consultar após seis horas de uso. A seleção exige um APK compatível com a arquitetura e ignora as tags de desktop. O adiamento vale para a versão exibida. A instalação ainda pede confirmação do Android.
+
+A versão Android 5.0.0 já distribuída não conecta esse aviso à interface e contém a URL do Square. A primeira migração para o canal do Lume precisa de uma instalação manual da 5.0.1 assinada com a chave original. O build de distribuição verifica o certificado antes de gerar o APK. A assinatura e a publicação da 5.0.1 continuam pendentes.

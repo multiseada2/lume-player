@@ -4358,7 +4358,6 @@ fun SquareApp(
                 // Here rather than at the top of the app: a sheet made of
                 // glass has to be drawn where there is a layer to refract, and
                 // this is the layer the other sheets use.
-                // Lume preview builds do not install releases from upstream.
 
                 AddToPlaylistSheet(
                     state = addToPlaylist,
@@ -4368,6 +4367,7 @@ fun SquareApp(
                 )
 
                 // The sheets asked for from anywhere in the app.
+                UpdatePrompt(overlayBackdrop) { updateOpen = it }
                 sheetHost.Sheets()
 
                 // The curtain. Over the whole app, under nothing.
@@ -4787,20 +4787,21 @@ private fun UpdatePrompt(
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            val now = System.currentTimeMillis()
-            if (now - prefs.lastUpdateCheck() < UPDATE_CHECK_INTERVAL_MS) return@repeatOnLifecycle
-            // Recorded before the call rather than after it: a phone with no
-            // network would otherwise ask again at every launch, which is the
-            // one shape of this that would be a nuisance.
-            prefs.setLastUpdateCheck(now)
-            runCatching { updater.check() }
+            while (true) {
+                val now = System.currentTimeMillis()
+                val remaining = (UPDATE_CHECK_INTERVAL_MS - (now - prefs.lastUpdateCheck()))
+                    .coerceIn(0L, UPDATE_CHECK_INTERVAL_MS)
+                if (remaining > 0L) kotlinx.coroutines.delay(remaining)
+                prefs.setLastUpdateCheck(System.currentTimeMillis())
+                updater.check()
+            }
         }
     }
 
     // Held while the download runs: the state moves on from Available the
     // moment the fetch starts, and the sheet has to stay to show it happening.
     var offered by remember { mutableStateOf<Updater.State.Available?>(null) }
-    var dismissed by remember { mutableStateOf(false) }
+    var dismissedVersion by remember { mutableStateOf<String?>(null) }
     (state as? Updater.State.Available)?.let { found ->
         // Already offered, and turned down. The version is remembered rather
         // than a flag, so the next release is news again.
@@ -4823,7 +4824,7 @@ private fun UpdatePrompt(
     val installing = state is Updater.State.Installing
 
     // What the layer below is recorded for; see [sheetsOpen].
-    val showing = !dismissed && !installing
+    val showing = dismissedVersion != available.version && !installing
     LaunchedEffect(showing) { onOpenChange(showing) }
     DisposableEffect(Unit) { onDispose { onOpenChange(false) } }
 
@@ -4843,7 +4844,7 @@ private fun UpdatePrompt(
         },
         onDismiss = {
             prefs.setSkippedUpdate(available.version)
-            dismissed = true
+            dismissedVersion = available.version
         },
         backdrop = backdrop,
         // Gone once the system installer has it: what happens next is Android's

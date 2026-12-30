@@ -72,18 +72,18 @@ class Updater(context: Context) {
         data class Failed(val reason: String) : State
     }
 
-    /**
-     * Asks GitHub what the latest release is.
-     *
-     * Unauthenticated, which allows sixty requests an hour per address — far
-     * more than a button can spend. It is still a request the user did not ask
-     * for, which is why nothing here runs on its own: it is called when the
-     * button is pressed and at no other time.
-     */
+    /** Checks the Android channel of the Lume GitHub releases. */
     suspend fun check() {
+        if (_state.value is State.Checking || _state.value is State.Downloading ||
+            _state.value is State.Installing
+        ) return
         _state.value = State.Checking
         val result = runCatching { withContext(Dispatchers.IO) { latestRelease() } }
             .getOrElse {
+                if (it is kotlinx.coroutines.CancellationException) {
+                    _state.value = State.Idle
+                    throw it
+                }
                 android.util.Log.w(TAG, "check failed: $it")
                 _state.value = State.Failed(it.message ?: "network")
                 return
@@ -119,42 +119,17 @@ class Updater(context: Context) {
         return null
     }
 
-    private data class Release(
-        val version: String,
-        val url: String,
-        val bytes: Long,
-        val notes: String,
-    )
-
-    private fun latestRelease(): Release? {
+    private fun latestRelease(): State.Available? {
         val request = Request.Builder()
-            .url("https://api.github.com/repos/$REPO/releases/latest")
+            .url("https://api.github.com/repos/$REPO/releases?per_page=50")
             .header("Accept", "application/vnd.github+json")
             .build()
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("HTTP ${response.code}")
-            val body = json.parseToJsonElement(response.body?.string().orEmpty()) as? JsonObject
+            val releases = json.parseToJsonElement(response.body?.string().orEmpty()) as? JsonArray
                 ?: return null
-            val tag = body["tag_name"]?.jsonPrimitive?.content?.removePrefix("v") ?: return null
-            val apks = (body["assets"] as? JsonArray)
-                ?.filterIsInstance<JsonObject>()
-                ?.filter { it["name"]?.jsonPrimitive?.content?.endsWith(".apk") == true }
-                .orEmpty()
-            // One APK per ABI and a universal one: the phone's own first, in
-            // the order it prefers them, then the universal, then whatever
-            // there is, for a release that ships a single APK.
-            fun named(part: String) = apks.firstOrNull {
-                it["name"]?.jsonPrimitive?.content?.contains(part) == true
-            }
-            val asset = android.os.Build.SUPPORTED_ABIS.firstNotNullOfOrNull(::named)
-                ?: named("universal")
-                ?: apks.firstOrNull()
-                ?: return null
-            val url = asset["browser_download_url"]?.jsonPrimitive?.content ?: return null
-            val size = asset["size"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
-            val notes = body["body"]?.jsonPrimitive?.content.orEmpty().trim()
-            return Release(tag, url, size, notes)
+            return selectAndroidRelease(releases, Build.SUPPORTED_ABIS.asList())
         }
     }
 
@@ -338,7 +313,38 @@ class Updater(context: Context) {
     companion object {
         private const val TAG = "Updater"
 
-        const val REPO = "Lelonio/Square"
+        const val REPO = "multiseada2/lume-player"
+        private val androidReleaseTag = Regex("""v?\d+\.\d+\.\d+(?:-android)?""")
+
+        internal fun selectAndroidRelease(releases: JsonArray, abis: List<String>): State.Available? {
+            var newest: State.Available? = null
+            for (release in releases.filterIsInstance<JsonObject>()) {
+                if (release["draft"]?.jsonPrimitive?.content != "false" ||
+                    release["prerelease"]?.jsonPrimitive?.content != "false"
+                ) continue
+                val tag = release["tag_name"]?.jsonPrimitive?.content ?: continue
+                if (!androidReleaseTag.matches(tag)) continue
+                val version = tag.removePrefix("v").removeSuffix("-android")
+                if (newest?.let { !isNewer(version, it.version) } == true) continue
+                val assets = (release["assets"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+                val names = abis.map { if (it == "arm64-v8a") "arm64" else it } + "universal"
+                val asset = names.firstNotNullOfOrNull { abi ->
+                    assets.firstOrNull { item ->
+                        val name = item["name"]?.jsonPrimitive?.content.orEmpty()
+                        name.startsWith("Lume-", ignoreCase = true) &&
+                            (name.endsWith("-$abi.apk", ignoreCase = true) ||
+                                (abi == "arm64" && name.endsWith("-arm64-v8a.apk", ignoreCase = true)))
+                    }
+                } ?: continue
+                val name = asset["name"]?.jsonPrimitive?.content ?: continue
+                val url = asset["browser_download_url"]?.jsonPrimitive?.content ?: continue
+                if (url != "https://github.com/$REPO/releases/download/$tag/$name") continue
+                val size = asset["size"]?.jsonPrimitive?.content?.toLongOrNull() ?: continue
+                if (size <= 0) continue
+                newest = State.Available(version, url, size, release["body"]?.jsonPrimitive?.content.orEmpty())
+            }
+            return newest
+        }
 
         /** Told apart from a network failure so the UI can offer the way out. */
         const val REASON_PERMISSION = "permission"

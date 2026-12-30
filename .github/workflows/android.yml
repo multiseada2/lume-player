@@ -6,6 +6,11 @@ on:
   pull_request:
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
+    inputs:
+      preview_apk:
+        description: 'Build a separate installable Lume Teste APK'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,6 +53,19 @@ jobs:
           fi
       - name: Test, build ARM64 and lint
         run: ./gradlew --no-configuration-cache :app:testDevUnitTest :app:assembleDev :app:lintDev --continue
+      - name: Build side-by-side test APK
+        if: inputs.preview_apk
+        run: |
+          ./gradlew --no-configuration-cache :app:assembleDev -Plume.sideBySideTest=true
+          install -D app/build/outputs/apk/dev/*arm64-v8a*.apk preview/Lume-5.0.1-Teste-arm64.apk
+          cd preview
+          sha256sum Lume-5.0.1-Teste-arm64.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: inputs.preview_apk
+        with:
+          name: Lume-5.0.1-Teste-arm64
+          path: android/preview/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -4367,7 +4367,9 @@ fun SquareApp(
                 )
 
                 // The sheets asked for from anywhere in the app.
-                UpdatePrompt(overlayBackdrop) { updateOpen = it }
+                if (!dev.lelonio.square.BuildConfig.APPLICATION_ID.endsWith(".preview")) {
+                    UpdatePrompt(overlayBackdrop) { updateOpen = it }
+                }
                 sheetHost.Sheets()
 
                 // The curtain. Over the whole app, under nothing.

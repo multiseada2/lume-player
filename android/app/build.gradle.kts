@@ -23,6 +23,7 @@ plugins {
  * arm64 alone, which is every phone this is run on, and the Rust engine and
  * Bungee built once instead of twice.
  */
+val sideBySideTest = providers.gradleProperty("lume.sideBySideTest").map(String::toBoolean).orElse(false)
 val allAbis = (findProperty("square.allAbis") as String?)?.toBoolean() == true
 val nativeAbis = if (allAbis) listOf("arm64-v8a", "armeabi-v7a") else listOf("arm64-v8a")
 
@@ -92,6 +93,7 @@ android {
 
     defaultConfig {
         applicationId = "com.joao.lume.square"
+        manifestPlaceholders["lumeAppLabel"] = "@string/app_name"
         // cpal's Android host is AAudio, which the ndk crate gates at API 26.
         minSdk = 26
         // soloist-android spike: 28 lets the app execute what it downloads.
@@ -165,6 +167,10 @@ android {
          */
         create("dev") {
             initWith(getByName("release"))
+            if (sideBySideTest.get()) {
+                applicationIdSuffix = ".preview"
+                manifestPlaceholders["lumeAppLabel"] = "Lume Teste"
+            }
             isMinifyEnabled = false
             isShrinkResources = false
             // This build type is release-shaped, so BuildConfig.DEBUG is false

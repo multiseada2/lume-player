@@ -1,3 +1,5 @@
+import java.security.KeyStore
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -34,19 +36,51 @@ val rustTargets = mapOf(
     "x86_64" to "x86_64-linux-android",
 )
 
-/**
- * The release signing details, when there are any.
- *
- * Kept in `keystore.properties` beside the project and never committed: a
- * keystore in a repository is a keystore anyone can sign as you with. When the
- * file is absent — a fresh clone, or anyone building this who is not its
- * author — the release build falls back to the debug key, which is fine for
- * running it and useless for distributing it.
- */
+// The published APK and existing installs must use the same signing identity.
+val distributionFingerprint = "ae0eea1ec384d829aa7b16334e2bf90dd585df77cc6793ed108ae721ccbedecb"
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("keystore.properties")
-    if (file.exists()) file.inputStream().use(::load)
+    if (file.isFile) file.inputStream().use(::load)
 }
+val signingFields = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+val hasReleaseSigning = signingFields.all { !keystoreProperties.getProperty(it).isNullOrBlank() }
+val signingStore = keystoreProperties.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+    ?.let { rootProject.file(it) }
+val legacySignature = providers.gradleProperty("lume.legacyDebugSignature").map(String::toBoolean).orElse(false)
+
+val verifyReleaseSigning by tasks.registering {
+    group = "verification"
+    description = "Checks that the signing key can update the published Lume APK."
+    val configured = hasReleaseSigning
+    val keystore = signingStore
+    val optedIn = legacySignature
+    val expectedFingerprint = distributionFingerprint
+    val credentials = keystoreProperties
+    doLast {
+        if (!configured || keystore == null || !keystore.isFile) {
+            throw GradleException("Lume release signing requires android/keystore.properties and its configured keystore.")
+        }
+        if (!optedIn.get()) {
+            throw GradleException("The published Lume APK uses a legacy Android Debug certificate. Pass -Plume.legacyDebugSignature=true to explicitly use the original distribution key.")
+        }
+        val alias = credentials.getProperty("keyAlias")
+        val certificate = try {
+            val store = KeyStore.getInstance(keystore, credentials.getProperty("storePassword").toCharArray())
+            val key = store.getKey(alias, credentials.getProperty("keyPassword").toCharArray())
+            if (key !is java.security.PrivateKey) null else store.getCertificate(alias)
+        } catch (_: Exception) {
+            throw GradleException("Could not open the Lume signing key. Verify the keystore, alias and passwords.")
+        } ?: throw GradleException("The configured keystore has no private key and certificate for the alias.")
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        if (fingerprint != expectedFingerprint) {
+            throw GradleException("The configured certificate differs from the published Lume Android APK.")
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" || it.name == "validateSigningRelease" }
+    .configureEach { dependsOn(verifyReleaseSigning) }
 
 android {
     namespace = "dev.lelonio.square"
@@ -89,9 +123,9 @@ android {
     }
 
     signingConfigs {
-        if (keystoreProperties.isNotEmpty()) {
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storeFile = signingStore
                 storePassword = keystoreProperties.getProperty("storePassword")
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
@@ -107,12 +141,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // The real key when there is one, the debug key otherwise — see
-            // keystoreProperties above. A build signed with the debug key runs
-            // and can be measured; it must never be the one handed to anyone,
-            // because every machine's debug key is the same well-known one.
             signingConfig = signingConfigs.findByName("release")
-                ?: signingConfigs.getByName("debug")
         }
 
         /**

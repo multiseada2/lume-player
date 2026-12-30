@@ -8,7 +8,7 @@ feature has been removed.
 Local verification (2026-10-08): `./gradlew :app:assembleRelease --offline`
 completed successfully with JDK 21 and Rust 1.97.1. This used existing local
 dependency caches and native outputs; it is not a clean buildserver test or a
-reproducibility check. Docker and fdroidserver are not installed on this host.
+reproducibility check. That check predates the upstream distribution signing guard. A separate F-Droid signing path remains to be defined. Docker and fdroidserver are not installed on this host.
 
 ## Listing
 

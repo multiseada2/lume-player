@@ -82,22 +82,26 @@ The `cargoBuild` task cross-compiles the core and copies the `.so` files into
 
 ## Signing a release build
 
-The release build is signed with a real key when `keystore.properties` exists
-beside the project, and with the debug key otherwise. The file and the keystore
-are both ignored by git and must stay that way.
-
-```bash
-keytool -genkey -v -keystore square-release.jks -keyalg RSA \
-        -keysize 2048 -validity 10000 -alias square
-```
+The `dev` build can use the local debug keystore. To distribute an APK that
+updates existing GitHub installs, configure the original distribution keystore
+in `android/keystore.properties`. Generating a new key changes the certificate
+and prevents an in-place update. Keep the keystore and its passwords outside
+version control.
 
 ```properties
-# keystore.properties, never commit this
-storeFile=square-release.jks
+storeFile=/path/to/original-distribution.jks
 storePassword=…
-keyAlias=square
+keyAlias=…
 keyPassword=…
 ```
+
+The current distribution uses a legacy Android Debug certificate. Opt in
+explicitly with `./gradlew :app:assembleRelease -Plume.legacyDebugSignature=true`.
+The release build checks the key and matches the certificate against the
+published fingerprint. On Windows, run `tools/check-distribution.ps1 -Apk
+<path>` on each final APK before publishing. It verifies the signature and prints
+the APK's SHA-256. A future change of distribution key needs a tested migration
+for existing installs.
 
 ## Notes for anyone reading the code
 

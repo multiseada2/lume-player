@@ -1,15 +1,11 @@
 package dev.lelonio.square.ui.player
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -64,27 +60,25 @@ fun CoverAura(
             targetValue = target,
             animationSpec = tween(700),
             label = "aura$index",
-        ).value
+        )
     }
 
-    val transition = rememberInfiniteTransition(label = "aura")
-    // One phase read at several speeds below, rather than several animations:
-    // they would drift apart on a dropped frame and this cannot.
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(CYCLE_MS, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "phase",
-    )
-
-    // Held where it was rather than snapped anywhere: the light stops, it does
-    // not jump back to a starting position.
-    val frozen = remember { mutableFloatStateOf(0f) }
-    if (playing) frozen.floatValue = phase
-    val turn = frozen.floatValue * TAU
+    // Keep the phase in the draw pass and stop requesting frames when the
+    // cover is paused or hidden by a panel.
+    val phase = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playing) {
+        if (!playing) return@LaunchedEffect
+        var lastDraw = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val elapsed = now - lastDraw
+            if (elapsed >= 33_000_000L) {
+                val advance = elapsed.coerceAtMost(100_000_000L) / (CYCLE_MS * 1_000_000f)
+                phase.floatValue = (phase.floatValue + advance) % 1f
+                lastDraw = now
+            }
+        }
+    }
 
     Canvas(
         modifier
@@ -98,10 +92,11 @@ fun CoverAura(
             // and the whole thing is put out of focus afterwards.
             .blur(BLUR),
     ) {
+        val turn = phase.floatValue * TAU
         // The bed: wide, soft, and the only part meant to be looked at
         // directly. Everything after this is for the glass.
         repeat(3) { index ->
-            val color = blended[index % blended.size]
+            val color = blended[index % blended.size].value
             val angle = turn * DRIFT[index] + index * (TAU / 3f)
             val centre = Offset(
                 x = size.width * (0.5f + 0.34f * cos(angle)),
@@ -122,7 +117,7 @@ fun CoverAura(
         // The beams. Each is a band with one soft side and one abrupt one, and
         // the abrupt side is the whole point: that is the edge the panes bend.
         repeat(2) { index ->
-            val color = blended[(index + 1) % blended.size]
+            val color = blended[(index + 1) % blended.size].value
             val angle = turn * BEAM[index] + index * 1.7f
             rotate(degrees = 20f * sin(angle) + index * 40f - 20f) {
                 beam(
@@ -139,7 +134,7 @@ fun CoverAura(
         // and few — under a lens each one throws a highlight far larger than
         // itself, and a dozen would be glitter.
         repeat(3) { index ->
-            val color = blended[(index + 2) % blended.size]
+            val color = blended[(index + 2) % blended.size].value
             val angle = turn * CAUSTIC[index] + index * 2.1f
             val centre = Offset(
                 x = size.width * (0.5f + 0.40f * sin(angle)),

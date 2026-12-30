@@ -9,3 +9,11 @@ O [LUME 6.1 para Windows](https://github.com/multiseada2/lume-player/releases/ta
 | Estabilidade Android | Spotify autenticado, segundo dispositivo Connect, Bluetooth, processo recriado, acessibilidade e desempenho em 60/120 Hz ainda precisam de evidência em hardware. | Medir a situação atual antes de redesenhar a interface. |
 | Interface móvel | O Desktop 6.1 orienta as prioridades de navegação, aparência e estados. | Extrair tokens e estados do player. Adaptar mini-player, fila e letras ao Compose em etapas. |
 | iOS | Cliente separado proposto. | Confirmar SDK Expo e toolchain vigentes, depois testar player básico, tela bloqueada e acessibilidade num build de desenvolvimento. |
+
+## Medição de fluidez no Android
+
+O relatório da revisão 88 registrou p50 de 73–77 ms e p95 de 101–113 ms ao alternar Capa e Efeitos com faixa pausada. A medição foi feita em emulador API 37 com renderização por software. Esses números não representam a taxa de quadros de um celular.
+
+A Aura do player agora mantém a leitura da animação na etapa de desenho, atualiza a fase em até 30 quadros por segundo e interrompe o movimento quando a reprodução está pausada ou um painel está aberto. O impacto no tempo de quadro ainda precisa ser medido.
+
+Use a versão dev em dois ensaios comparáveis, com o mesmo aparelho, taxa de atualização, faixa e estado de reprodução. Abra o player, zere a contagem com `python3 android/tools/measure-frames.py reset`, alterne entre Capa e Efeitos quatro vezes e capture com `python3 android/tools/measure-frames.py capture --output teste.txt`. Repita três vezes com cada versão. Em outro ensaio, mantenha uma capa sem imagem em reprodução e alterne entre a capa, a fila e os efeitos para medir a Aura. Compare p50, p95, quadros atrasados e a taxa efetiva da tela.

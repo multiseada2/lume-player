@@ -121,6 +121,7 @@ class AudioFocusController(
             AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         if (granted) {
             holdsFocus = true
+            onDuck(false)
             registerNoisyReceiver()
         }
         return granted
@@ -132,6 +133,7 @@ class AudioFocusController(
         if (!holdsFocus) return
         audioManager.abandonAudioFocusRequest(request)
         holdsFocus = false
+        onDuck(false)
         pausedByFocusLoss = false
         noisyAt = 0L
         unregisterNoisyReceiver()
